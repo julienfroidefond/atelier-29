@@ -8,60 +8,50 @@ jobs:
     runs-on: [self-hosted, mac-mini]
     if: github.repository == 'julienfroidefond/atelier-29'
     steps:
-      - name: Inspect stack & routing
+      - name: Inspect Cloudflare tunnel configuration access
         run: |
           set -euo pipefail
           cd /Users/julienfroidefond/Sites/docker-stack
-          echo "== git status"
-          git status --short --branch || true
-          echo "== containers"
-          docker ps -a --format '{{.Names}}\t{{.Status}}\t{{.Image}}' | grep -E 'atelier-29|traefik|sablier|cloudflared' || true
-          echo "== traefik routers containing atelier"
-          docker exec traefik sh -c 'wget -qO- http://127.0.0.1:8080/api/http/routers 2>/dev/null || curl -sS http://127.0.0.1:8080/api/http/routers' 2>/dev/null | jq -r '.[] | select(.name | test("atelier"; "i")) | [.name,.rule,.status,(.middlewares|join(",")),.service] | @tsv' || echo "(unable to query traefik api)"
-          echo "== sablier groups"
-          docker logs --tail 150 sablier 2>&1 | grep -i 'atelier' | tail -20 || true
-          echo "== cloudflared logs atelier"
-          docker logs --tail 200 cloudflared 2>&1 | grep -i 'atelier29' | tail -20 || true
-          echo "== local traefik request with atelier host"
-          PORT=$(sed -n 's/^PROXY_HTTPS_PORT=//p' .env | head -1 | tr -d '"')
-          echo "proxy_https_port=${PORT:-443}"
-          curl -skS -D - -o /tmp/local_a29.html --max-time 30 -H 'Host: atelier29.julienfroidefond.com' "https://127.0.0.1:${PORT:-443}/" | head -30 || true
-          echo "== local body"
-          head -c 300 /tmp/local_a29.html 2>/dev/null || true
-          echo
-          echo "== container state after local request"
-          docker ps -a --format '{{.Names}}\t{{.Status}}' | grep atelier-29 || true
-          echo "== webserver port direct"
-          curl -sS -D - -o /tmp/local_a29_direct.html --max-time 30 http://127.0.0.1:3035/ | head -20 || true
-          head -c 200 /tmp/local_a29_direct.html 2>/dev/null || true
+          API=https://api.cloudflare.com/client/v4
+          CF=$(sed -n 's/^CF_DNS_API_TOKEN=//p' .env | head -1 | sed 's/^"//;s/"$//')
+          TUN=$(sed -n 's/^CLOUDFLARE_TUNNEL_TOKEN=//p' .env | head -1 | sed 's/^"//;s/"$//')
+          if [ -z "$CF" ] || [ -z "$TUN" ]; then echo "missing env tokens"; exit 1; fi
+          decoded=$(printf '%s' "$TUN" | base64 -D 2>/dev/null || printf '%s' "$TUN" | base64 --decode 2>/dev/null)
+          account=$(printf '%s' "$decoded" | jq -r '.a // empty')
+          tunnel=$(printf '%s' "$decoded" | jq -r '.t // empty')
+          echo "token_fields=$(printf '%s' "$decoded" | jq -r 'keys | join(",")')"
+          if [ -z "$account" ] || [ -z "$tunnel" ]; then echo "unable to parse tunnel token fields"; exit 1; fi
+          echo "account_id=${account:0:8}... tunnel_id=${tunnel:0:8}..."
+          echo "== token verify"
+          code=$(curl -sS -o /tmp/cf_verify.json -w '%{http_code}' -H "Authorization: Bearer $CF" "$API/user/tokens/verify")
+          echo "verify_http=$code"
+          jq -c '{success, errors, result: (.result | {status, expires_on})}' /tmp/cf_verify.json || true
+          echo "== accounts list"
+          code=$(curl -sS -o /tmp/cf_accounts.json -w '%{http_code}' -H "Authorization: Bearer $CF" "$API/accounts")
+          echo "accounts_http=$code"
+          jq -c '{success, errors, count: (.result | length), names: [.result[]?.name]}' /tmp/cf_accounts.json 2>/dev/null || head -c 300 /tmp/cf_accounts.json
+          echo "== tunnel config via CF_DNS_API_TOKEN"
+          code=$(curl -sS -o /tmp/cf_tunnel.json -w '%{http_code}' -H "Authorization: Bearer $CF" "$API/accounts/$account/cfd_tunnel/$tunnel/configurations")
+          echo "tunnel_config_http=$code"
+          jq -c '{success, errors, ingress: [.result.config.ingress[]? | {hostname, service, path, originRequest: (.originRequest // null)}]}' /tmp/cf_tunnel.json 2>/dev/null || head -c 500 /tmp/cf_tunnel.json
           echo
 
-      - name: Ensure Cloudflare DNS record
+      - name: Inspect cloudflared tunnel state
         run: |
           set -euo pipefail
-          cd /Users/julienfroidefond/Sites/docker-stack
-          TOKEN=$(sed -n 's/^CF_DNS_API_TOKEN=//p' .env | head -1 | sed 's/^"//;s/"$//')
-          if [ -z "$TOKEN" ]; then echo "missing CF_DNS_API_TOKEN"; exit 1; fi
-          API=https://api.cloudflare.com/client/v4
-          zresp=$(curl -sS -H "Authorization: Bearer $TOKEN" "$API/zones?name=julienfroidefond.com")
-          zid=$(printf '%s' "$zresp" | jq -r '.result[0].id // empty')
-          if [ -z "$zid" ]; then echo "zone lookup failed"; printf '%s' "$zresp" | jq -c '{success,errors}'; exit 1; fi
-          cresp=$(curl -sS -H "Authorization: Bearer $TOKEN" "$API/zones/$zid/dns_records?name=cellar.julienfroidefond.com")
-          ctype=$(printf '%s' "$cresp" | jq -r '.result[0].type // empty')
-          ccontent=$(printf '%s' "$cresp" | jq -r '.result[0].content // empty')
-          cproxied=$(printf '%s' "$cresp" | jq -r '.result[0].proxied // false')
-          if [ -z "$ctype" ] || [ -z "$ccontent" ]; then echo "cellar record lookup failed"; printf '%s' "$cresp" | jq -c '{success,errors}'; exit 1; fi
-          echo "template: type=$ctype content=$ccontent proxied=$cproxied"
-          aresp=$(curl -sS -H "Authorization: Bearer $TOKEN" "$API/zones/$zid/dns_records?name=atelier29.julienfroidefond.com")
-          aid=$(printf '%s' "$aresp" | jq -r '.result[0].id // empty')
-          payload=$(jq -nc --arg type "$ctype" --arg name "atelier29.julienfroidefond.com" --arg content "$ccontent" --argjson proxied "$cproxied" '{type:$type,name:$name,content:$content,ttl:1,proxied:$proxied}')
-          if [ -n "$aid" ]; then
-            echo "record already exists id=$aid"
-          else
-            echo "creating record"
-            r=$(curl -sS -X POST -H "Authorization: Bearer $TOKEN" -H 'Content-Type: application/json' --data "$payload" "$API/zones/$zid/dns_records")
-            ok=$(printf '%s' "$r" | jq -r '.success')
-            echo "cloudflare_success=$ok"
-            printf '%s' "$r" | jq -c '{record: (.result | {name,type,content,proxied}), errors}'
-            [ "$ok" = "true" ]
-          fi
+          echo "== cloudflared recent log lines (non-verbose)"
+          docker logs --tail 120 cloudflared 2>&1 | tail -50 || true
+          echo "== cloudflared metrics endpoints"
+          for p in 2000 20241; do
+            code=$(docker exec cloudflared sh -c "wget -qO- http://127.0.0.1:$p/ready 2>/dev/null" 2>/dev/null || true)
+            echo "port $p ready=${code:-unavailable}"
+          done
+          echo "== local traefik retry sequence"
+          for i in 1 2 3 4 5; do
+            code=$(curl -skS -o /tmp/a29_local.html -w '%{http_code}' --max-time 20 -H 'Host: atelier29.julienfroidefond.com' "https://127.0.0.1:443/")
+            state=$(docker ps -a --format '{{.Names}} {{.Status}}' | grep '^atelier-29 ' || true)
+            echo "attempt $i http=$code state=$state"
+            sleep 2
+          done
+          echo "== local direct port"
+          curl -sS -o /tmp/a29_local_direct.html -w 'direct_http=%{http_code}\n' --max-time 10 http://127.0.0.1:3035/ || true

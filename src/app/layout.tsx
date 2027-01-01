@@ -1,4 +1,5 @@
 import type { Metadata } from "next";
+import type { ReactNode } from "react";
 import { DM_Sans, Fraunces, IBM_Plex_Mono } from "next/font/google";
 import Link from "next/link";
 import "./globals.css";
@@ -38,7 +39,7 @@ const NAV_LINKS = [
   { href: "/mcp", label: "Serveur MCP" },
 ];
 
-export default function RootLayout({ children }: LayoutProps<"/">) {
+export default function RootLayout({ children }: { children: ReactNode }) {
   return (
     <html
       lang="fr"

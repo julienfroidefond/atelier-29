@@ -2,7 +2,7 @@
 
 import { useMemo, useState } from "react";
 import Link from "next/link";
-import { Search, X } from "lucide-react";
+import { ChevronDown, ChevronUp, Search, X } from "lucide-react";
 import { PatternCard } from "@/components/PatternCard";
 import {
   filterAndSortPatterns,
@@ -14,6 +14,8 @@ import {
 } from "@/lib/gallery";
 import type { PatternCardData } from "@/lib/repository";
 
+const TAG_FILTER_LIMIT = 12;
+
 interface PatternGalleryProps {
   patterns: PatternCardData[];
 }
@@ -23,6 +25,7 @@ export function PatternGallery({ patterns }: PatternGalleryProps) {
   const [activeTag, setActiveTag] = useState<string | null>(null);
   const [activeSize, setActiveSize] = useState<SizeFilter>("all");
   const [sort, setSort] = useState<GallerySort>("recent");
+  const [showAllTags, setShowAllTags] = useState(false);
 
   const tagCounts = useMemo(() => {
     const counts = new Map<string, number>();
@@ -31,6 +34,18 @@ export function PatternGallery({ patterns }: PatternGalleryProps) {
     }
     return [...counts.entries()].sort((a, b) => b[1] - a[1] || a[0].localeCompare(b[0], "fr"));
   }, [patterns]);
+
+  const visibleTagCounts = useMemo(() => {
+    if (showAllTags) return tagCounts;
+    const topTags = tagCounts.slice(0, TAG_FILTER_LIMIT);
+    if (activeTag && !topTags.some(([tag]) => tag === activeTag)) {
+      const active = tagCounts.find(([tag]) => tag === activeTag);
+      if (active) return [...topTags, active];
+    }
+    return topTags;
+  }, [tagCounts, showAllTags, activeTag]);
+
+  const hiddenTagCount = showAllTags ? 0 : tagCounts.length - visibleTagCounts.length;
 
   const sizeCounts = useMemo(() => {
     const counts: Record<SizeFilter, number> = {
@@ -134,7 +149,7 @@ export function PatternGallery({ patterns }: PatternGalleryProps) {
           >
             Tous <span className="opacity-60">{patterns.length}</span>
           </button>
-          {tagCounts.map(([tag, count]) => (
+          {visibleTagCounts.map(([tag, count]) => (
             <button
               key={tag}
               type="button"
@@ -149,6 +164,21 @@ export function PatternGallery({ patterns }: PatternGalleryProps) {
               #{tag} <span className="opacity-60">{count}</span>
             </button>
           ))}
+          {tagCounts.length > TAG_FILTER_LIMIT ? (
+            <button
+              type="button"
+              onClick={() => setShowAllTags((current) => !current)}
+              aria-expanded={showAllTags}
+              className="inline-flex items-center gap-1 rounded-full border border-dashed border-line-strong bg-transparent px-3 py-1.5 font-mono text-[0.66rem] uppercase tracking-[0.06em] text-ink-soft transition-colors hover:border-accent hover:text-accent-deep"
+            >
+              {showAllTags ? (
+                <ChevronUp aria-hidden className="h-3 w-3" />
+              ) : (
+                <ChevronDown aria-hidden className="h-3 w-3" />
+              )}
+              {showAllTags ? "Voir moins" : `Voir plus (${hiddenTagCount})`}
+            </button>
+          ) : null}
         </div>
       </div>
 

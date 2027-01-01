@@ -5,6 +5,7 @@ import { notFound } from "next/navigation";
 import { connection } from "next/server";
 import { ArrowLeft } from "lucide-react";
 import { PatternCreations } from "@/components/PatternCreations";
+import { PatternTagList } from "@/components/PatternTagList";
 import { PatternViewer } from "@/components/PatternViewer";
 import { PrintSheet } from "@/components/PrintSheet";
 import { listPatternComments } from "@/lib/comments";
@@ -88,13 +89,11 @@ async function PatternDetail({ params }: PageProps) {
                 <p className="mt-4 text-base leading-relaxed text-ink-soft">{pattern.description}</p>
               ) : null}
               {pattern.tags.length > 0 ? (
-                <ul className="mt-4 flex flex-wrap gap-1.5" aria-label="Tags">
-                  {pattern.tags.map((tag) => (
-                    <li key={tag} className="tag">
-                      #{tag}
-                    </li>
-                  ))}
-                </ul>
+                <PatternTagList
+                  tags={pattern.tags}
+                  limit={4}
+                  className="mt-4 flex flex-wrap gap-1.5"
+                />
               ) : null}
             </div>
 

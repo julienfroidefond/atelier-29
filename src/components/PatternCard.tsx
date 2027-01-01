@@ -45,6 +45,14 @@ export function PatternCard({ pattern, featured = false }: PatternCardProps) {
                 #{tag}
               </li>
             ))}
+            {pattern.tags.length > 4 ? (
+              <li
+                className="tag border-dashed border-line-strong bg-transparent text-ink-faint"
+                title={`${pattern.tags.length - 4} autre${pattern.tags.length - 4 > 1 ? "s" : ""} tag${pattern.tags.length - 4 > 1 ? "s" : ""} sur la fiche du modèle`}
+              >
+                +{pattern.tags.length - 4}
+              </li>
+            ) : null}
           </ul>
         ) : null}
 

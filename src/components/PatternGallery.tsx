@@ -4,22 +4,25 @@ import { useMemo, useState } from "react";
 import Link from "next/link";
 import { Search, X } from "lucide-react";
 import { PatternCard } from "@/components/PatternCard";
+import {
+  filterAndSortPatterns,
+  getSizeBucket,
+  SIZE_BUCKETS,
+  SORT_OPTIONS,
+  type GallerySort,
+  type SizeFilter,
+} from "@/lib/gallery";
 import type { PatternCardData } from "@/lib/repository";
 
 interface PatternGalleryProps {
   patterns: PatternCardData[];
 }
 
-function normalize(value: string): string {
-  return value
-    .normalize("NFD")
-    .replace(/[\u0300-\u036f]/g, "")
-    .toLowerCase();
-}
-
 export function PatternGallery({ patterns }: PatternGalleryProps) {
   const [query, setQuery] = useState("");
   const [activeTag, setActiveTag] = useState<string | null>(null);
+  const [activeSize, setActiveSize] = useState<SizeFilter>("all");
+  const [sort, setSort] = useState<GallerySort>("recent");
 
   const tagCounts = useMemo(() => {
     const counts = new Map<string, number>();
@@ -29,37 +32,96 @@ export function PatternGallery({ patterns }: PatternGalleryProps) {
     return [...counts.entries()].sort((a, b) => b[1] - a[1] || a[0].localeCompare(b[0], "fr"));
   }, [patterns]);
 
-  const filtered = useMemo(() => {
-    const needle = normalize(query.trim());
-    return patterns.filter((pattern) => {
-      if (activeTag && !pattern.tags.includes(activeTag)) return false;
-      if (!needle) return true;
-      const haystack = normalize(`${pattern.name} ${pattern.description} ${pattern.tags.join(" ")}`);
-      return haystack.includes(needle);
-    });
-  }, [patterns, query, activeTag]);
+  const sizeCounts = useMemo(() => {
+    const counts: Record<SizeFilter, number> = {
+      all: patterns.length,
+      small: 0,
+      medium: 0,
+      large: 0,
+      xlarge: 0,
+    };
+    for (const pattern of patterns) {
+      counts[getSizeBucket(pattern.width, pattern.height)] += 1;
+    }
+    return counts;
+  }, [patterns]);
 
-  const isFiltered = query.trim().length > 0 || activeTag !== null;
+  const filtered = useMemo(
+    () =>
+      filterAndSortPatterns(patterns, {
+        query,
+        tag: activeTag,
+        size: activeSize,
+        sort,
+      }),
+    [patterns, query, activeTag, activeSize, sort],
+  );
+
+  const isFiltered = query.trim().length > 0 || activeTag !== null || activeSize !== "all";
+
+  const clearFilters = () => {
+    setQuery("");
+    setActiveTag(null);
+    setActiveSize("all");
+  };
 
   return (
     <div>
-      <div className="flex flex-col gap-4 border-y border-line py-5 lg:flex-row lg:items-center lg:justify-between">
-        <div className="relative w-full lg:max-w-xs">
-          <Search aria-hidden className="pointer-events-none absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-ink-faint" />
-          <label htmlFor="gallery-search" className="sr-only">
-            Rechercher un modèle
-          </label>
-          <input
-            id="gallery-search"
-            type="search"
-            value={query}
-            onChange={(event) => setQuery(event.target.value)}
-            placeholder="Champignon, renard, nature…"
-            className="field pl-9"
-          />
+      <div className="border-y border-line py-5">
+        <div className="flex flex-col gap-3 sm:flex-row sm:flex-wrap sm:items-center">
+          <div className="relative w-full sm:w-64">
+            <Search aria-hidden className="pointer-events-none absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-ink-faint" />
+            <label htmlFor="gallery-search" className="sr-only">
+              Rechercher un modèle
+            </label>
+            <input
+              id="gallery-search"
+              type="search"
+              value={query}
+              onChange={(event) => setQuery(event.target.value)}
+              placeholder="Champignon, renard, nature…"
+              className="field pl-9"
+            />
+          </div>
+
+          <div className="flex flex-wrap items-center gap-2">
+            <label htmlFor="gallery-size" className="sr-only">
+              Filtrer par taille
+            </label>
+            <select
+              id="gallery-size"
+              value={activeSize}
+              onChange={(event) => setActiveSize(event.target.value as SizeFilter)}
+              title="Filtrer par taille (côté le plus long de la grille)"
+              className="field w-auto cursor-pointer text-sm"
+            >
+              <option value="all">Toutes tailles ({sizeCounts.all})</option>
+              {SIZE_BUCKETS.map((bucket) => (
+                <option key={bucket.id} value={bucket.id}>
+                  {bucket.label} ({sizeCounts[bucket.id]})
+                </option>
+              ))}
+            </select>
+
+            <label htmlFor="gallery-sort" className="sr-only">
+              Trier les modèles
+            </label>
+            <select
+              id="gallery-sort"
+              value={sort}
+              onChange={(event) => setSort(event.target.value as GallerySort)}
+              className="field w-auto cursor-pointer text-sm"
+            >
+              {SORT_OPTIONS.map((option) => (
+                <option key={option.value} value={option.value}>
+                  {option.label}
+                </option>
+              ))}
+            </select>
+          </div>
         </div>
 
-        <div className="flex flex-wrap items-center gap-1.5" role="group" aria-label="Filtrer par tag">
+        <div className="mt-4 flex flex-wrap items-center gap-1.5" role="group" aria-label="Filtrer par tag">
           <button
             type="button"
             onClick={() => setActiveTag(null)}
@@ -98,10 +160,7 @@ export function PatternGallery({ patterns }: PatternGalleryProps) {
         {isFiltered ? (
           <button
             type="button"
-            onClick={() => {
-              setQuery("");
-              setActiveTag(null);
-            }}
+            onClick={clearFilters}
             className="inline-flex items-center gap-1 font-mono text-[0.66rem] uppercase tracking-[0.1em] text-ink-soft underline decoration-line underline-offset-4 transition-colors hover:text-accent"
           >
             <X aria-hidden className="h-3 w-3" /> Effacer les filtres
@@ -126,18 +185,11 @@ export function PatternGallery({ patterns }: PatternGalleryProps) {
           <p className="mt-2 max-w-md text-sm leading-relaxed text-ink-soft">
             {patterns.length === 0
               ? "La galerie est encore vide. Composez le premier modèle ou demandez-le à votre agent via le serveur MCP."
-              : "Essayez un autre mot-clé, retirez le tag sélectionné, ou composez vous-même ce modèle manquant."}
+              : "Essayez un autre mot-clé, retirez le tag ou la taille sélectionnés, ou composez vous-même ce modèle manquant."}
           </p>
           <div className="mt-6 flex flex-wrap justify-center gap-3">
             {isFiltered ? (
-              <button
-                type="button"
-                className="btn btn-outline btn-sm"
-                onClick={() => {
-                  setQuery("");
-                  setActiveTag(null);
-                }}
-              >
+              <button type="button" className="btn btn-outline btn-sm" onClick={clearFilters}>
                 Voir tous les modèles
               </button>
             ) : null}

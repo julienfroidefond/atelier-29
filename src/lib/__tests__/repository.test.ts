@@ -46,7 +46,8 @@ describe("seed et lecture", () => {
   it("fournit les cellules pour les vignettes de la galerie", async () => {
     const cards = await listPatternCards();
     expect(cards.length).toBeGreaterThanOrEqual(5);
-    expect(cards[0].cells).toHaveLength(29);
+    const renard = cards.find((card) => card.slug === "renard-curieux");
+    expect(renard?.cells).toHaveLength(29);
   });
 });
 

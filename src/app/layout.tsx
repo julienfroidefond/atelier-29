@@ -55,7 +55,7 @@ export default function RootLayout({ children }: { children: ReactNode }) {
               >
                 <span className="h-2.5 w-2.5 rounded-full bg-paper" />
               </span>
-              <span className="font-display text-[1.2rem] font-semibold leading-none tracking-tight sm:text-[1.35rem]">
+              <span className="hidden font-display text-[1.2rem] font-semibold leading-none tracking-tight min-[350px]:inline sm:text-[1.35rem]">
                 Atelier <span className="text-accent">29</span>
               </span>
             </Link>

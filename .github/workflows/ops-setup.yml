@@ -1,0 +1,51 @@
+name: Ops setup atelier-29
+
+on:
+  workflow_dispatch:
+
+jobs:
+  setup:
+    runs-on: [self-hosted, mac-mini]
+    if: github.repository == 'julienfroidefond/atelier-29'
+    steps:
+      - name: Inspect stack
+        run: |
+          set -euo pipefail
+          cd /Users/julienfroidefond/Sites/docker-stack
+          echo "== websites compose atelier-29"
+          grep -n -C2 'atelier-29' stacks/websites/compose.yaml || true
+          echo "== proxy compose atelier-29"
+          grep -n -C1 'atelier-29\|atelier29' stacks/proxy/compose.yaml || true
+          echo "== containers"
+          docker ps --format '{{.Names}}\t{{.Status}}' | grep -E 'atelier-29|traefik|sablier' || true
+
+      - name: Ensure Cloudflare DNS record
+        run: |
+          set -euo pipefail
+          cd /Users/julienfroidefond/Sites/docker-stack
+          TOKEN=$(sed -n 's/^CF_DNS_API_TOKEN=//p' .env | head -1 | sed 's/^"//;s/"$//')
+          if [ -z "$TOKEN" ]; then echo "missing CF_DNS_API_TOKEN"; exit 1; fi
+          API=https://api.cloudflare.com/client/v4
+          zresp=$(curl -sS -H "Authorization: Bearer $TOKEN" "$API/zones?name=julienfroidefond.com")
+          zid=$(printf '%s' "$zresp" | jq -r '.result[0].id // empty')
+          if [ -z "$zid" ]; then echo "zone lookup failed"; printf '%s' "$zresp" | jq -c '{success,errors}'; exit 1; fi
+          cresp=$(curl -sS -H "Authorization: Bearer $TOKEN" "$API/zones/$zid/dns_records?name=cellar.julienfroidefond.com")
+          ctype=$(printf '%s' "$cresp" | jq -r '.result[0].type // empty')
+          ccontent=$(printf '%s' "$cresp" | jq -r '.result[0].content // empty')
+          cproxied=$(printf '%s' "$cresp" | jq -r '.result[0].proxied // false')
+          if [ -z "$ctype" ] || [ -z "$ccontent" ]; then echo "cellar record lookup failed"; printf '%s' "$cresp" | jq -c '{success,errors}'; exit 1; fi
+          echo "template: type=$ctype content=$ccontent proxied=$cproxied"
+          aresp=$(curl -sS -H "Authorization: Bearer $TOKEN" "$API/zones/$zid/dns_records?name=atelier29.julienfroidefond.com")
+          aid=$(printf '%s' "$aresp" | jq -r '.result[0].id // empty')
+          payload=$(jq -nc --arg type "$ctype" --arg name "atelier29.julienfroidefond.com" --arg content "$ccontent" --argjson proxied "$cproxied" '{type:$type,name:$name,content:$content,ttl:1,proxied:$proxied}')
+          if [ -n "$aid" ]; then
+            echo "updating existing record $aid"
+            r=$(curl -sS -X PATCH -H "Authorization: Bearer $TOKEN" -H 'Content-Type: application/json' --data "$payload" "$API/zones/$zid/dns_records/$aid")
+          else
+            echo "creating record"
+            r=$(curl -sS -X POST -H "Authorization: Bearer $TOKEN" -H 'Content-Type: application/json' --data "$payload" "$API/zones/$zid/dns_records")
+          fi
+          ok=$(printf '%s' "$r" | jq -r '.success')
+          echo "cloudflare_success=$ok"
+          printf '%s' "$r" | jq -c '{record: (.result | {name,type,content,proxied}), errors}'
+          [ "$ok" = "true" ]

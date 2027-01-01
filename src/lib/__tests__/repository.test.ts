@@ -13,13 +13,13 @@ function rowsWithBlock(symbol = "R", size = 3): string[] {
 }
 
 beforeAll(async () => {
-  // Premier accès : crée le schéma et seede les cinq modèles de départ.
+  // Premier accès : crée le schéma et seede les 33 modèles de départ.
   const seedPatterns = await listPatterns();
-  expect(seedPatterns.length).toBeGreaterThanOrEqual(5);
+  expect(seedPatterns.length).toBe(33);
 });
 
 describe("seed et lecture", () => {
-  it("contient les cinq modèles de départ", async () => {
+  it("contient les modèles de départ", async () => {
     const patterns = await listPatterns();
     const slugs = patterns.map((pattern) => pattern.slug);
     expect(slugs).toContain("champignon-a-pois-rouges");

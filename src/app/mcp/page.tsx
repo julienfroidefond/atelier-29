@@ -351,7 +351,7 @@ export default function McpPage() {
           Variables d&apos;environnement
         </h2>
         <p className="mt-3 max-w-2xl text-sm leading-relaxed text-ink-soft">
-          Tout fonctionne sans configuration : la base SQLite locale est créée et pré-remplie de cinq modèles
+          Tout fonctionne sans configuration : la base SQLite locale est créée et pré-remplie de 33 modèles
           au premier démarrage. Ces variables permettent de changer de base ou de protéger l&apos;endpoint MCP.
         </p>
         <dl className="mt-6 grid gap-3 sm:grid-cols-2">

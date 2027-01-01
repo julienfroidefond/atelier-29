@@ -8,21 +8,15 @@ jobs:
     runs-on: [self-hosted, mac-mini]
     if: github.repository == 'julienfroidefond/atelier-29'
     steps:
-      - name: Inspect docker-stack checkout
+      - name: Inspect docker-stack local commit
         run: |
           set -euo pipefail
           cd /Users/julienfroidefond/Sites/docker-stack
-          echo "== branch & status"
-          git status --short --branch
-          echo "== log"
-          git log --oneline -4
-          echo "== remote"
-          git remote -v
-          echo "== diff stat"
-          git diff --stat
-          echo "== diff"
-          git diff -- stacks/websites/compose.yaml stacks/proxy/compose.yaml
-          echo "== untracked files"
-          git ls-files --others --exclude-standard
-          echo "== diff cached stat"
-          git diff --cached --stat
+          echo "== local vs origin/main"
+          git rev-parse HEAD
+          git rev-parse origin/main
+          git log --oneline origin/main..HEAD
+          echo "== commit stat"
+          git show --stat --format=fuller 7bdd2bd
+          echo "== commit diff"
+          git show --format= 7bdd2bd

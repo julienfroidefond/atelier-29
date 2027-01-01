@@ -1,8 +1,20 @@
 import { McpServer } from "@modelcontextprotocol/sdk/server/mcp.js";
 import type { CallToolResult } from "@modelcontextprotocol/sdk/types.js";
 import { z } from "zod";
-import { AppError } from "./errors";
-import { analyzeCells, cellsToSymbolRows } from "./grid";
+import { AppError, PatternValidationError } from "./errors";
+import {
+  analyzeCells,
+  cellsToSymbolRows,
+  compileGrid,
+  getGridDimensions,
+  isEmptyCells,
+  normalizeCells,
+} from "./grid";
+import {
+  DEFAULT_BACKGROUND_TOLERANCE,
+  DEFAULT_MAX_COLORS,
+} from "./image-conversion";
+import { convertImageToCells, DEFAULT_CONVERT_WIDTH, renderCellsPng } from "./image-pipeline";
 import { BEAD_PALETTE } from "./palette";
 import {
   createPatternFromPayload,
@@ -10,11 +22,11 @@ import {
   updatePatternFromPayload,
 } from "./pattern-service";
 import { getPatternBySlug, listPatterns, summarizePattern } from "./repository";
-import type { Pattern } from "./types";
+import { MAX_GRID_HEIGHT, MAX_GRID_WIDTH, type Cells, type Pattern } from "./types";
 import { createPatternShape, updatePatternShape } from "./validation";
 
 export const MCP_SERVER_NAME = "atelier-29";
-export const MCP_SERVER_VERSION = "1.1.0";
+export const MCP_SERVER_VERSION = "1.2.0";
 
 const MCP_INSTRUCTIONS = `Atelier 29 gère une galerie de modèles de perles à repasser en pixel art. Les grilles sont de dimensions libres : 29 × 29 par défaut, mais toute taille rectangulaire jusqu'à 256 × 256 (65 536 cellules) est acceptée, y compris plus grande que 29 × 29.
 Chaque modèle est composé de perles prises dans une palette de 40 teintes numérotées de 01 à 40 (outil list_palette).
@@ -25,6 +37,13 @@ Pour créer un modèle :
 3. Appelez create_pattern avec name, rows, legend, et éventuellement description, tags et slug.
 Vous pouvez aussi fournir directement cells : matrice rectangulaire de codes de perles (ou null), par exemple 34 lignes de 42 cellules.
 4. Relisez le résultat avec get_pattern (qui renvoie la grille en symboles, sa légende et ses dimensions) et vérifiez que le dessin correspond à l'intention.
+
+Pour partir d'une image (photo, dessin, pixel art) :
+1. Appelez convert_image avec source : URL http(s) publique, data URL (data:image/...;base64,...) ou base64 brut de l'image. Les pièces jointes d'une conversation ne sont pas transmises automatiquement au serveur : lisez le fichier et transmettez son base64, sa data URL ou son URL publique.
+2. Précisez éventuellement width (défaut 48, 1 à 256), height (déduite du ratio si omise), fit (contain/cover/fill), background ("keep" par défaut, "auto" pour détourer le fond des bords, ou "#RRGGBB"), backgroundTolerance (défaut 12), maxColors (défaut 16), dithering (défaut false) et trim (défaut true).
+3. L'outil renvoie un aperçu PNG (bloc image MCP) et la grille (rows + legend). Inspectez l'aperçu : si le dessin est déformé, trop détaillé ou pollué par le fond, ajustez les paramètres et rappelez convert_image avant de publier.
+4. Appelez preview_pattern (slug d'un modèle existant, cells, ou rows + legend) pour vérifier visuellement une grille ou un modèle sans rien modifier.
+5. Publiez le résultat avec create_pattern en réutilisant rows et legend renvoyés par convert_image, avec name, description et tags.
 
 Conseils de composition : travaillez par grandes masses, limitez-vous à 6 à 12 teintes, utilisez des contours foncés (perle 24) et vérifiez les symétries. Un modèle réussi reste lisible à petite taille.
 Les outils update_pattern et delete_pattern permettent de faire évoluer ou de retirer un modèle existant.`;
@@ -59,6 +78,15 @@ function jsonResult(payload: unknown): CallToolResult {
   return { content: [{ type: "text", text: JSON.stringify(payload, null, 2) }] };
 }
 
+function imageResult(payload: unknown, png: Buffer): CallToolResult {
+  return {
+    content: [
+      { type: "text", text: JSON.stringify(payload, null, 2) },
+      { type: "image", data: png.toString("base64"), mimeType: "image/png" },
+    ],
+  };
+}
+
 function errorResult(error: unknown): CallToolResult {
   if (error instanceof AppError) {
     const details = error.issues.length > 0 ? `\n${error.issues.map((issue) => `- ${issue}`).join("\n")}` : "";
@@ -81,7 +109,7 @@ function errorResult(error: unknown): CallToolResult {
 /* -------------------------------------------------------------------------- */
 
 /**
- * Construit un serveur MCP neuf avec les six outils de l'atelier.
+ * Construit un serveur MCP neuf avec les huit outils de l'atelier.
  * Le transport (HTTP Streamable ou stdio) est branché par l'appelant.
  */
 export function createAtelierMcpServer(): McpServer {
@@ -240,6 +268,267 @@ export function createAtelierMcpServer(): McpServer {
           message: `Modèle « ${pattern.name} » (${pattern.slug}) supprimé.`,
           deleted: { slug: pattern.slug, name: pattern.name },
         });
+      } catch (error) {
+        return errorResult(error);
+      }
+    },
+  );
+
+  server.registerTool(
+    "convert_image",
+    {
+      title: "Convertir une image en grille de perles",
+      description:
+        "Charge une image (URL http(s) publique, data URL data:image/...;base64,... ou chaîne base64 brute), la redimensionne à la taille de grille voulue, la détoure éventuellement puis la quantifie vers les 40 teintes de la palette. Renvoie un aperçu PNG (bloc image MCP) à inspecter, la grille en rows + legend prête pour create_pattern, les statistiques et des notes. Les pièces jointes d'une conversation ne sont pas transmises automatiquement : fournissez l'image dans source. Les URL distantes sont limitées aux adresses publiques (10 Mo et 15 s maximum).",
+      inputSchema: {
+        source: z
+          .string()
+          .trim()
+          .min(1)
+          .describe(
+            "Image à convertir : URL http(s) publique, data URL (data:image/png;base64,...) ou chaîne base64 brute (contenu du fichier image).",
+          ),
+        width: z
+          .number()
+          .int()
+          .min(1)
+          .max(MAX_GRID_WIDTH)
+          .optional()
+          .describe(
+            `Largeur de la grille en perles, de 1 à ${MAX_GRID_WIDTH} (défaut ${DEFAULT_CONVERT_WIDTH}). La hauteur est déduite du ratio de l'image si elle est omise.`,
+          ),
+        height: z
+          .number()
+          .int()
+          .min(1)
+          .max(MAX_GRID_HEIGHT)
+          .optional()
+          .describe(
+            `Hauteur de la grille en perles, de 1 à ${MAX_GRID_HEIGHT} (optionnelle). Quand width et height sont fournis, fit décide du recadrage ou des marges.`,
+          ),
+        fit: z
+          .enum(["contain", "cover", "fill"])
+          .optional()
+          .describe(
+            "Ajustement de l'image dans la grille : contain (défaut) conserve le ratio avec des marges transparentes, cover remplit en recadrant, fill étire.",
+          ),
+        background: z
+          .string()
+          .trim()
+          .min(1)
+          .max(16)
+          .optional()
+          .describe(
+            'Fond à retirer : "keep" (défaut, fond conservé), "auto" (détection de la couleur dominante des bords) ou "#RRGGBB" (retrait depuis les bords uniquement).',
+          ),
+        backgroundTolerance: z
+          .number()
+          .min(0)
+          .max(50)
+          .optional()
+          .describe(
+            `Tolérance du détourage dans l'espace Lab (CIE76), de 0 à 50 (défaut ${DEFAULT_BACKGROUND_TOLERANCE}).`,
+          ),
+        maxColors: z
+          .number()
+          .int()
+          .min(1)
+          .max(40)
+          .optional()
+          .describe(
+            `Nombre maximal de teintes de perles conservées, de 1 à 40 (défaut ${DEFAULT_MAX_COLORS}). Les teintes les plus représentées sont gardées.`,
+          ),
+        dithering: z
+          .boolean()
+          .optional()
+          .describe("Diffusion d'erreur Floyd–Steinberg pour simuler des dégradés (défaut false)."),
+        trim: z
+          .boolean()
+          .optional()
+          .describe("Recadre les marges entièrement vides de la grille obtenue (défaut true)."),
+      },
+      annotations: { readOnlyHint: true, idempotentHint: true, openWorldHint: true },
+    },
+    async (args) => {
+      try {
+        const result = await convertImageToCells({
+          source: args.source,
+          width: args.width,
+          height: args.height,
+          fit: args.fit,
+          background: args.background,
+          backgroundTolerance: args.backgroundTolerance,
+          maxColors: args.maxColors,
+          dithering: args.dithering,
+          trim: args.trim,
+        });
+        const { width, height } = getGridDimensions(result.cells);
+        const analysis = analyzeCells(result.cells);
+        const { rows, legend } = cellsToSymbolRows(result.cells);
+        return imageResult(
+          {
+            message: `Image convertie en grille ${width} × ${height} : ${analysis.beads} perles, ${analysis.colors} teintes. Inspectez l'aperçu PNG, ajustez les paramètres si besoin, puis créez le modèle avec rows et legend.`,
+            source: {
+              width: result.sourceWidth,
+              height: result.sourceHeight,
+              format: result.sourceFormat,
+            },
+            grid: { width, height, size: `${width}x${height}` },
+            beads: analysis.beads,
+            colors: analysis.colors,
+            palette: analysis.usage,
+            parameters: {
+              fit: args.fit ?? "contain",
+              background: args.background ?? "keep",
+              backgroundTolerance: args.backgroundTolerance ?? DEFAULT_BACKGROUND_TOLERANCE,
+              maxColors: args.maxColors ?? DEFAULT_MAX_COLORS,
+              dithering: args.dithering ?? false,
+              trim: args.trim ?? true,
+            },
+            notes: result.notes,
+            rows,
+            legend,
+            preview: {
+              width: result.preview.width,
+              height: result.preview.height,
+              scale: result.preview.scale,
+              mimeType: "image/png",
+            },
+          },
+          result.preview.png,
+        );
+      } catch (error) {
+        return errorResult(error);
+      }
+    },
+  );
+
+  server.registerTool(
+    "preview_pattern",
+    {
+      title: "Prévisualiser un modèle ou une grille",
+      description:
+        "Génère un aperçu PNG (bloc image MCP) d'un modèle existant (slug), d'une grille proposée (cells) ou d'une grille au format symboles (rows + legend). Utilisez-le pour contrôler visuellement un dessin avant de le publier ou après l'avoir modifié. Ne modifie rien.",
+      inputSchema: {
+        slug: z.string().trim().min(1).optional().describe("Slug d'un modèle publié à prévisualiser."),
+        cells: z
+          .array(z.array(z.string().nullable()).max(MAX_GRID_WIDTH))
+          .max(MAX_GRID_HEIGHT)
+          .optional()
+          .describe("Grille proposée : matrice rectangulaire de codes de perle (01 à 40) ou null."),
+        rows: z
+          .array(z.string())
+          .max(MAX_GRID_HEIGHT)
+          .optional()
+          .describe("Grille proposée au format symboles (une ligne par rangée, « . » pour le vide), avec legend."),
+        legend: z
+          .record(z.string(), z.string())
+          .optional()
+          .describe("Légende symbole → code de perle (01–40) ou hexadécimal #RRGGBB, requise avec rows."),
+        scale: z
+          .number()
+          .int()
+          .min(1)
+          .max(32)
+          .optional()
+          .describe(
+            "Taille en pixels de chaque perle dans l'aperçu (1 à 32). Par défaut, calculée pour rester lisible sans dépasser 1024 px de côté.",
+          ),
+      },
+      annotations: { readOnlyHint: true, idempotentHint: true, openWorldHint: false },
+    },
+    async ({ slug, cells, rows, legend, scale }) => {
+      try {
+        const sources = [
+          slug !== undefined,
+          cells !== undefined,
+          rows !== undefined || legend !== undefined,
+        ].filter(Boolean).length;
+        if (sources === 0) {
+          return {
+            isError: true,
+            content: [
+              {
+                type: "text",
+                text: "Précisez une source : slug (modèle existant), cells (grille proposée), ou rows + legend.",
+              },
+            ],
+          };
+        }
+        if (sources > 1) {
+          return {
+            isError: true,
+            content: [
+              {
+                type: "text",
+                text: "Fournissez une seule source à la fois : slug, cells, ou rows + legend.",
+              },
+            ],
+          };
+        }
+        if (legend !== undefined && rows === undefined) {
+          return {
+            isError: true,
+            content: [{ type: "text", text: "legend n'est acceptée qu'avec rows." }],
+          };
+        }
+
+        let grid: Cells;
+        let notes: string[] = [];
+        let source: Record<string, unknown>;
+        if (slug !== undefined) {
+          const pattern = await getPatternBySlug(slug);
+          if (!pattern) {
+            return {
+              isError: true,
+              content: [
+                {
+                  type: "text",
+                  text: `Aucun modèle ne correspond au slug « ${slug} ». Utilisez list_patterns pour voir les slugs disponibles.`,
+                },
+              ],
+            };
+          }
+          grid = pattern.cells;
+          source = { type: "pattern", slug: pattern.slug, name: pattern.name };
+        } else if (cells !== undefined) {
+          const normalized = normalizeCells(cells);
+          if (normalized.issues.length > 0) throw new PatternValidationError(normalized.issues);
+          grid = normalized.cells;
+          source = { type: "cells" };
+        } else {
+          const compiled = compileGrid(rows, legend);
+          grid = compiled.cells;
+          notes = compiled.notes;
+          source = { type: "rows" };
+        }
+
+        if (isEmptyCells(grid)) {
+          throw new AppError("La grille est entièrement vide : aucun aperçu à générer.", 400);
+        }
+        const { width, height } = getGridDimensions(grid);
+        const analysis = analyzeCells(grid);
+        const preview = await renderCellsPng(grid, scale);
+        return imageResult(
+          {
+            message: `Aperçu de la grille ${width} × ${height} (${analysis.beads} perles, ${analysis.colors} teintes).`,
+            source,
+            width,
+            height,
+            size: `${width}x${height}`,
+            beads: analysis.beads,
+            colors: analysis.colors,
+            palette: analysis.usage,
+            notes,
+            preview: {
+              width: preview.width,
+              height: preview.height,
+              scale: preview.scale,
+              mimeType: "image/png",
+            },
+          },
+          preview.png,
+        );
       } catch (error) {
         return errorResult(error);
       }

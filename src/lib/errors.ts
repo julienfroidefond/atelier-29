@@ -35,6 +35,14 @@ export class PayloadError extends AppError {
   }
 }
 
+/** Erreur de lecture ou de conversion d'une image côté MCP. */
+export class ImageProcessingError extends AppError {
+  constructor(message: string, issues: string[] = []) {
+    super(message, 400, issues);
+    this.name = "ImageProcessingError";
+  }
+}
+
 /** Garde les messages d'erreur lisibles quand une grille entière est fautive. */
 export function limitIssues(issues: string[], max = 12): string[] {
   if (issues.length <= max) return issues;

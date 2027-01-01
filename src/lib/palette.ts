@@ -82,7 +82,9 @@ function hexToRgb(hex: string): [number, number, number] {
   ];
 }
 
-function rgbToLab([r, g, b]: [number, number, number]): [number, number, number] {
+export type Lab = readonly [number, number, number];
+
+export function rgbToLab([r, g, b]: [number, number, number]): Lab {
   const linear = (channel: number) => {
     const c = channel / 255;
     return c <= 0.04045 ? c / 12.92 : Math.pow((c + 0.055) / 1.055, 2.4);
@@ -101,8 +103,18 @@ function rgbToLab([r, g, b]: [number, number, number]): [number, number, number]
   return [116 * fy - 16, 500 * (fx - fy), 200 * (fy - fz)];
 }
 
-function deltaE(a: [number, number, number], b: [number, number, number]): number {
+export function labDistance(a: Lab, b: Lab): number {
   return Math.hypot(a[0] - b[0], a[1] - b[1], a[2] - b[2]);
+}
+
+const BEAD_LABS = new Map<string, Lab>();
+for (const color of BEAD_PALETTE) {
+  BEAD_LABS.set(color.code, rgbToLab(hexToRgb(color.hex)));
+}
+
+/** Coordonnées Lab d'une teinte de la palette (précalculées). */
+export function getBeadLab(code: string): Lab | undefined {
+  return BEAD_LABS.get(code);
 }
 
 export interface NearestColor {
@@ -114,6 +126,28 @@ export interface NearestColor {
 }
 
 /**
+ * Rapproche une couleur Lab de la teinte de perle la plus proche (distance
+ * CIE76), éventuellement restreinte à une sous-palette de codes.
+ */
+export function nearestBeadFromLab(target: Lab, codes?: readonly string[]): NearestColor | null {
+  const candidates = codes ? codes.map((code) => BY_CODE.get(code)).filter((color): color is BeadColor => Boolean(color)) : BEAD_PALETTE;
+  if (candidates.length === 0) return null;
+
+  let best: BeadColor = candidates[0];
+  let bestDistance = Number.POSITIVE_INFINITY;
+  for (const color of candidates) {
+    const lab = BEAD_LABS.get(color.code);
+    if (!lab) continue;
+    const distance = labDistance(target, lab);
+    if (distance < bestDistance) {
+      best = color;
+      bestDistance = distance;
+    }
+  }
+  return { color: best, exact: bestDistance === 0, distance: bestDistance };
+}
+
+/**
  * Rapproche une couleur hexadécimale de la teinte de perle la plus proche
  * (distance dans l'espace Lab, plus fidèle à l'œil qu'une distance RGB).
  */
@@ -121,19 +155,9 @@ export function nearestBeadColor(hex: string): NearestColor | null {
   if (!isHexColor(hex)) return null;
   const normalized = `#${hex.replace("#", "").toUpperCase()}`;
   const exact = BY_HEX.get(normalized);
-  const target = rgbToLab(hexToRgb(normalized));
   if (exact) return { color: exact, exact: true, distance: 0 };
-
-  let best: BeadColor = BEAD_PALETTE[0];
-  let bestDistance = Number.POSITIVE_INFINITY;
-  for (const color of BEAD_PALETTE) {
-    const distance = deltaE(target, rgbToLab(hexToRgb(color.hex)));
-    if (distance < bestDistance) {
-      best = color;
-      bestDistance = distance;
-    }
-  }
-  return { color: best, exact: false, distance: bestDistance };
+  const match = nearestBeadFromLab(rgbToLab(hexToRgb(normalized)));
+  return match ? { ...match, exact: false } : null;
 }
 
 export function hexToRgba(hex: string, alpha: number): string {

@@ -3,11 +3,13 @@ import Link from "next/link";
 import {
   ArrowRight,
   Eye,
+  ImageUp,
   Layers,
   List,
   Palette,
   PencilRuler,
   Plus,
+  ScanEye,
   Search,
   Trash2,
 } from "lucide-react";
@@ -16,7 +18,7 @@ import { CodeBlock, McpSetup } from "@/components/McpSetup";
 export const metadata: Metadata = {
   title: "Serveur MCP & API",
   description:
-    "Connectez un agent au serveur MCP d'Atelier 29 (HTTP Streamable ou stdio) pour lister, lire, créer, modifier et supprimer des modèles de perles à repasser.",
+    "Connectez un agent au serveur MCP d'Atelier 29 (HTTP Streamable ou stdio) pour lister, lire, créer, modifier et supprimer des modèles de perles à repasser, et convertir une image en grille pixel art.",
 };
 
 function buildExampleRows(): string[] {
@@ -101,6 +103,23 @@ const TOOLS = [
     params: "slug",
     kind: "suppression",
   },
+  {
+    name: "convert_image",
+    icon: ImageUp,
+    description:
+      "Convertit une image (URL http(s) publique, data URL ou base64 brut) en grille de perles : redimensionnement, détourage optionnel du fond, quantification vers les 40 teintes, dithering et recadrage. Renvoie un aperçu PNG (bloc image MCP) et la grille rows + legend prête pour create_pattern.",
+    params:
+      "source · width? · height? · fit? · background? · backgroundTolerance? · maxColors? · dithering? · trim?",
+    kind: "image",
+  },
+  {
+    name: "preview_pattern",
+    icon: ScanEye,
+    description:
+      "Génère un aperçu PNG d'un modèle existant (slug), d'une grille proposée (cells) ou d'une grille symbols + légende (rows + legend). Pratique pour contrôler un dessin sans rien publier.",
+    params: "slug | cells | rows + legend · scale?",
+    kind: "image",
+  },
 ];
 
 const REST_ROUTES = [
@@ -134,6 +153,19 @@ const CURL_CREATE = `curl -X POST http://localhost:3000/api/patterns \\
   -H "Content-Type: application/json" \\
   -d '{"name":"Mon modèle","rows":[...],"legend":{"R":"10"}}'`;
 
+const CONVERT_IMAGE_PAYLOAD = JSON.stringify(
+  {
+    source: "https://exemple.fr/mon-image.png",
+    width: 48,
+    background: "auto",
+    maxColors: 16,
+    dithering: false,
+    trim: true,
+  },
+  null,
+  2,
+);
+
 export default function McpPage() {
   return (
     <div className="wrap py-10 md:py-14">
@@ -148,11 +180,14 @@ export default function McpPage() {
         </h1>
         <p className="mt-5 max-w-2xl text-base leading-relaxed text-ink-soft sm:text-[1.05rem]">
           Atelier 29 expose un serveur MCP (Model Context Protocol) qui permet à un agent de lire la
-          palette, composer une grille de perles de dimensions libres (29 × 29 par défaut, jusqu&apos;à
-          256 × 256) et publier le modèle directement dans la galerie du site. Même dépôt, même base, même validation que l&apos;éditeur.
+          palette, convertir une image en grille pixel art, composer une grille de perles de dimensions
+          libres (29 × 29 par défaut, jusqu&apos;à 256 × 256), en prévisualiser l&apos;aperçu et publier le
+          modèle directement dans la galerie du site. Même dépôt, même base, même validation que l&apos;éditeur.
         </p>
         <ul className="mt-6 flex flex-wrap gap-x-5 gap-y-2 font-mono text-[0.66rem] uppercase tracking-[0.1em] text-ink-faint">
-          <li>6 outils</li>
+          <li>8 outils</li>
+          <li aria-hidden className="h-1 w-1 self-center rounded-full bg-line-strong" />
+          <li>Conversion d&apos;images</li>
           <li aria-hidden className="h-1 w-1 self-center rounded-full bg-line-strong" />
           <li>HTTP Streamable sans état</li>
           <li aria-hidden className="h-1 w-1 self-center rounded-full bg-line-strong" />
@@ -181,11 +216,13 @@ export default function McpPage() {
       <section className="mt-14" aria-labelledby="outils">
         <p className="eyebrow">02 — Les outils</p>
         <h2 id="outils" className="mt-1.5 font-display text-[clamp(1.7rem,3.2vw,2.3rem)] font-semibold tracking-[-0.02em]">
-          Six outils pour lire et composer
+          Huit outils pour lire, composer et convertir
         </h2>
         <p className="mt-3 max-w-2xl text-sm leading-relaxed text-ink-soft">
           Les outils partagent les mêmes schémas de validation que l&apos;API REST. Une grille invalide
-          renvoie une erreur explicite, liste des points à corriger à l&apos;appui.
+          renvoie une erreur explicite, liste des points à corriger à l&apos;appui. Les outils
+          d&apos;image renvoient aussi un aperçu PNG dans un bloc image MCP, directement inspectable par
+          l&apos;agent.
         </p>
 
         <ul className="mt-7 grid gap-4 md:grid-cols-2">
@@ -213,9 +250,102 @@ export default function McpPage() {
         </ul>
       </section>
 
+      {/* Images ----------------------------------------------------------- */}
+      <section className="mt-14" aria-labelledby="images">
+        <p className="eyebrow">03 — Image → modèle</p>
+        <h2 id="images" className="mt-1.5 font-display text-[clamp(1.7rem,3.2vw,2.3rem)] font-semibold tracking-[-0.02em]">
+          Confier une image à l&apos;agent
+        </h2>
+        <p className="mt-3 max-w-2xl text-sm leading-relaxed text-ink-soft">
+          Le site n&apos;intègre pas de convertisseur dans l&apos;éditeur : la conversion passe par le serveur
+          MCP. L&apos;agent appelle <code className="font-mono text-xs text-ink">convert_image</code> avec une
+          source d&apos;image, inspecte l&apos;aperçu PNG renvoyé, ajuste les paramètres si nécessaire, puis publie
+          la grille avec <code className="font-mono text-xs text-ink">create_pattern</code>.
+        </p>
+        <div className="mt-7 grid items-start gap-6 lg:grid-cols-[0.9fr_1.1fr]">
+          <div className="space-y-5">
+            <div className="panel p-5">
+              <h3 className="font-display text-xl font-semibold">D&apos;où vient l&apos;image ?</h3>
+              <ul className="mt-3 space-y-2.5 text-sm leading-relaxed text-ink-soft">
+                <li className="flex gap-2.5">
+                  <span aria-hidden className="mt-2 h-1.5 w-1.5 shrink-0 rounded-full bg-accent" />
+                  <span>
+                    <strong className="font-medium text-ink">source</strong> accepte une URL{" "}
+                    <code className="font-mono text-xs text-ink">http(s)</code> publique, une data URL{" "}
+                    <code className="font-mono text-xs text-ink">data:image/…;base64,…</code> ou une chaîne
+                    base64 brute du fichier image.
+                  </span>
+                </li>
+                <li className="flex gap-2.5">
+                  <span aria-hidden className="mt-2 h-1.5 w-1.5 shrink-0 rounded-full bg-accent" />
+                  <span>
+                    Les pièces jointes d&apos;une conversation ne sont{" "}
+                    <strong className="font-medium text-ink">pas transmises automatiquement</strong> au
+                    serveur MCP : l&apos;agent doit lire l&apos;image et fournir son URL, sa data URL ou son
+                    base64 dans <code className="font-mono text-xs text-ink">source</code>.
+                  </span>
+                </li>
+                <li className="flex gap-2.5">
+                  <span aria-hidden className="mt-2 h-1.5 w-1.5 shrink-0 rounded-full bg-accent" />
+                  <span>
+                    Formats décodés : JPEG, PNG, GIF, WebP, AVIF/HEIF et TIFF. Les URL distantes sont
+                    limitées aux adresses publiques (les adresses privées, locales et de métadonnées sont
+                    refusées), avec 4 redirections, 10 Mo et 15 secondes maximum.
+                  </span>
+                </li>
+              </ul>
+            </div>
+            <div className="panel p-5">
+              <h3 className="font-display text-xl font-semibold">Réglages utiles</h3>
+              <ul className="mt-3 space-y-2.5 text-sm leading-relaxed text-ink-soft">
+                <li className="flex gap-2.5">
+                  <span aria-hidden className="mt-2 h-1.5 w-1.5 shrink-0 rounded-full bg-accent" />
+                  <span>
+                    <strong className="font-medium text-ink">width</strong> (défaut 48, max 256) et{" "}
+                    <code className="font-mono text-xs text-ink">height</code> (déduite du ratio si omise) ;{" "}
+                    <code className="font-mono text-xs text-ink">fit</code> : contain, cover ou fill.
+                  </span>
+                </li>
+                <li className="flex gap-2.5">
+                  <span aria-hidden className="mt-2 h-1.5 w-1.5 shrink-0 rounded-full bg-accent" />
+                  <span>
+                    <strong className="font-medium text-ink">background</strong> :{" "}
+                    <code className="font-mono text-xs text-ink">keep</code> (défaut),{" "}
+                    <code className="font-mono text-xs text-ink">auto</code> ou{" "}
+                    <code className="font-mono text-xs text-ink">#RRGGBB</code> ; le détourage retire le
+                    fond depuis les bords (remplissage 4-connexe) avec une tolérance Lab (défaut 12).
+                  </span>
+                </li>
+                <li className="flex gap-2.5">
+                  <span aria-hidden className="mt-2 h-1.5 w-1.5 shrink-0 rounded-full bg-accent" />
+                  <span>
+                    <strong className="font-medium text-ink">maxColors</strong> (défaut 16, garde les teintes
+                    les plus présentes), <code className="font-mono text-xs text-ink">dithering</code>{" "}
+                    (Floyd–Steinberg, désactivé par défaut) et{" "}
+                    <code className="font-mono text-xs text-ink">trim</code> (recadre les marges vides,
+                    activé par défaut).
+                  </span>
+                </li>
+              </ul>
+            </div>
+          </div>
+          <div>
+            <CodeBlock language="convert_image — arguments" code={CONVERT_IMAGE_PAYLOAD} />
+            <p className="mt-3 text-xs leading-relaxed text-ink-soft">
+              La réponse contient la grille <code className="font-mono text-ink">rows</code> +{" "}
+              <code className="font-mono text-ink">legend</code>, ses statistiques, les paramètres retenus et
+              un bloc image PNG. L&apos;agent peut rappeler{" "}
+              <code className="font-mono text-ink">convert_image</code> avec d&apos;autres réglages, vérifier
+              une grille ou un modèle avec <code className="font-mono text-ink">preview_pattern</code>, puis
+              créer la fiche avec <code className="font-mono text-ink">create_pattern</code>.
+            </p>
+          </div>
+        </div>
+      </section>
+
       {/* Exemple ---------------------------------------------------------- */}
       <section className="mt-14" aria-labelledby="exemple">
-        <p className="eyebrow">03 — Exemple</p>
+        <p className="eyebrow">04 — Exemple</p>
         <h2 id="exemple" className="mt-1.5 font-display text-[clamp(1.7rem,3.2vw,2.3rem)] font-semibold tracking-[-0.02em]">
           Un modèle, de la consigne à la galerie
         </h2>
@@ -281,7 +411,7 @@ export default function McpPage() {
 
       {/* REST ------------------------------------------------------------- */}
       <section className="mt-14" aria-labelledby="rest">
-        <p className="eyebrow">04 — Sans MCP</p>
+        <p className="eyebrow">05 — Sans MCP</p>
         <h2 id="rest" className="mt-1.5 font-display text-[clamp(1.7rem,3.2vw,2.3rem)] font-semibold tracking-[-0.02em]">
           La même chose en REST
         </h2>
@@ -346,7 +476,7 @@ export default function McpPage() {
 
       {/* Environnement ---------------------------------------------------- */}
       <section className="mt-14" aria-labelledby="environnement">
-        <p className="eyebrow">05 — Configuration</p>
+        <p className="eyebrow">06 — Configuration</p>
         <h2 id="environnement" className="mt-1.5 font-display text-[clamp(1.7rem,3.2vw,2.3rem)] font-semibold tracking-[-0.02em]">
           Variables d&apos;environnement
         </h2>

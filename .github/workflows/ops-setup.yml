@@ -8,50 +8,35 @@ jobs:
     runs-on: [self-hosted, mac-mini]
     if: github.repository == 'julienfroidefond/atelier-29'
     steps:
-      - name: Inspect Cloudflare tunnel configuration access
+      - name: Inspect atelier-29 persistence and health
         run: |
           set -euo pipefail
+          echo "== container"
+          docker ps -a --filter name=^atelier-29$ --format '{{.Names}}\t{{.Status}}\t{{.Image}}'
+          echo "== mounts"
+          docker inspect atelier-29 --format '{{range .Mounts}}{{.Type}} {{.Source}} -> {{.Destination}} rw={{.RW}}{{println}}{{end}}'
+          echo "== data inside container"
+          docker exec atelier-29 sh -c 'ls -la /app/data /app/data/atelier29.db 2>&1 || true'
+          echo "== host volume from compose config"
           cd /Users/julienfroidefond/Sites/docker-stack
-          API=https://api.cloudflare.com/client/v4
-          CF=$(sed -n 's/^CF_DNS_API_TOKEN=//p' .env | head -1 | sed 's/^"//;s/"$//')
-          TUN=$(sed -n 's/^CLOUDFLARE_TUNNEL_TOKEN=//p' .env | head -1 | sed 's/^"//;s/"$//')
-          if [ -z "$CF" ] || [ -z "$TUN" ]; then echo "missing env tokens"; exit 1; fi
-          decoded=$(printf '%s' "$TUN" | base64 -D 2>/dev/null || printf '%s' "$TUN" | base64 --decode 2>/dev/null)
-          account=$(printf '%s' "$decoded" | jq -r '.a // empty')
-          tunnel=$(printf '%s' "$decoded" | jq -r '.t // empty')
-          echo "token_fields=$(printf '%s' "$decoded" | jq -r 'keys | join(",")')"
-          if [ -z "$account" ] || [ -z "$tunnel" ]; then echo "unable to parse tunnel token fields"; exit 1; fi
-          echo "account_id=${account:0:8}... tunnel_id=${tunnel:0:8}..."
-          echo "== token verify"
-          code=$(curl -sS -o /tmp/cf_verify.json -w '%{http_code}' -H "Authorization: Bearer $CF" "$API/user/tokens/verify")
-          echo "verify_http=$code"
-          jq -c '{success, errors, result: (.result | {status, expires_on})}' /tmp/cf_verify.json || true
-          echo "== accounts list"
-          code=$(curl -sS -o /tmp/cf_accounts.json -w '%{http_code}' -H "Authorization: Bearer $CF" "$API/accounts")
-          echo "accounts_http=$code"
-          jq -c '{success, errors, count: (.result | length), names: [.result[]?.name]}' /tmp/cf_accounts.json 2>/dev/null || head -c 300 /tmp/cf_accounts.json
-          echo "== tunnel config via CF_DNS_API_TOKEN"
-          code=$(curl -sS -o /tmp/cf_tunnel.json -w '%{http_code}' -H "Authorization: Bearer $CF" "$API/accounts/$account/cfd_tunnel/$tunnel/configurations")
-          echo "tunnel_config_http=$code"
-          jq -c '{success, errors, ingress: [.result.config.ingress[]? | {hostname, service, path, originRequest: (.originRequest // null)}]}' /tmp/cf_tunnel.json 2>/dev/null || head -c 500 /tmp/cf_tunnel.json
-          echo
-
-      - name: Inspect cloudflared tunnel state
-        run: |
-          set -euo pipefail
-          echo "== cloudflared recent log lines (non-verbose)"
-          docker logs --tail 120 cloudflared 2>&1 | tail -50 || true
-          echo "== cloudflared metrics endpoints"
-          for p in 2000 20241; do
-            code=$(docker exec cloudflared sh -c "wget -qO- http://127.0.0.1:$p/ready 2>/dev/null" 2>/dev/null || true)
-            echo "port $p ready=${code:-unavailable}"
+          docker compose -p websites -f stacks/websites/compose.yaml config 2>/dev/null | awk '/^  atelier-29:/{f=1} f{print} f && /^  [a-zA-Z0-9_-]+:/ && !/^  atelier-29:/{exit}' | head -40
+          echo "== db sqlite check via node in container"
+          docker exec atelier-29 node -e 'const Database=require("better-sqlite3"); const db=new Database("/app/data/atelier29.db"); console.log(JSON.stringify(db.prepare("select count(*) as n from patterns").get()));' 2>&1 || true
+          echo "== host persisted dir listing"
+          CFG=$(sed -n 's/^CONFIG_BASE=//p' .env | head -1 | tr -d '"')
+          echo "config_base_set=$([ -n "$CFG" ] && echo yes || echo no)"
+          if [ -n "$CFG" ]; then ls -la "$CFG/atelier-29" 2>&1 || true; fi
+          echo "== public checks from runner"
+          IP=$(dig +short A atelier29.julienfroidefond.com @1.1.1.1 | head -1)
+          echo "resolved_ip=$IP"
+          curl -sS --resolve "atelier29.julienfroidefond.com:443:$IP" --max-time 60 -o /tmp/a29_home.html -w 'home_http=%{http_code}\n' https://atelier29.julienfroidefond.com/ || true
+          curl -sS --resolve "atelier29.julienfroidefond.com:443:$IP" --max-time 60 -o /tmp/a29_patterns.json -w 'api_http=%{http_code}\n' https://atelier29.julienfroidefond.com/api/patterns || true
+          jq -r '.total // "no-total"' /tmp/a29_patterns.json 2>/dev/null || true
+          echo "== sibling site access headers"
+          for host in cellar switch quest; do
+            ip=$(dig +short A "$host.julienfroidefond.com" @1.1.1.1 | head -1)
+            code=$(curl -sS --resolve "$host.julienfroidefond.com:443:$ip" --max-time 30 -o /dev/null -w '%{http_code} %{redirect_url}' "https://$host.julienfroidefond.com/" 2>/dev/null || echo err)
+            echo "$host: $code"
           done
-          echo "== local traefik retry sequence"
-          for i in 1 2 3 4 5; do
-            code=$(curl -skS -o /tmp/a29_local.html -w '%{http_code}' --max-time 20 -H 'Host: atelier29.julienfroidefond.com' "https://127.0.0.1:443/")
-            state=$(docker ps -a --format '{{.Names}} {{.Status}}' | grep '^atelier-29 ' || true)
-            echo "attempt $i http=$code state=$state"
-            sleep 2
-          done
-          echo "== local direct port"
-          curl -sS -o /tmp/a29_local_direct.html -w 'direct_http=%{http_code}\n' --max-time 10 http://127.0.0.1:3035/ || true
+          echo "== atelier29 headers"
+          curl -sSI --resolve "atelier29.julienfroidefond.com:443:$IP" --max-time 30 https://atelier29.julienfroidefond.com/ | head -20 || true

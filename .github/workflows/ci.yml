@@ -33,8 +33,8 @@ jobs:
           cache: npm
 
       - name: Install dependencies
-        # `--legacy-peer-deps` matches the Dockerfile.
-        run: npm ci --legacy-peer-deps
+        # No `--legacy-peer-deps`: Vitest relies on its peer dependency Vite.
+        run: npm ci
 
       - name: Lint
         run: npm run lint

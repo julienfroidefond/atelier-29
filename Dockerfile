@@ -3,7 +3,7 @@ FROM node:26-bookworm-slim AS builder
 WORKDIR /app
 
 COPY package*.json ./
-RUN npm ci --legacy-peer-deps
+RUN npm ci
 
 COPY . .
 # Prerendering must not seed a database into the build layer: the production

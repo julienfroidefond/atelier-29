@@ -11,7 +11,7 @@ npm install
 npm run dev
 ```
 
-Ouvrir [http://localhost:3000](http://localhost:3000). La base SQLite locale `data/atelier29.db` est créée automatiquement au premier accès et initialisée avec 5 modèles de départ si elle est vide.
+Ouvrir [http://localhost:3000](http://localhost:3000). La base SQLite locale `data/atelier29.db` est créée automatiquement au premier accès et initialisée avec les 23 modèles de départ si elle est vide.
 
 En production :
 
@@ -153,6 +153,31 @@ npm run build
 ```
 
 Les tests Vitest couvrent la grille (compilation, analyse, conversions), la validation et le dépôt (base SQLite en mémoire), dans `src/lib/__tests__/`.
+
+## Docker
+
+Construire et lancer l'application localement :
+
+```bash
+docker build -t atelier-29 .
+docker run --rm -p 3000:3000 -v atelier-29-data:/app/data atelier-29
+```
+
+Le volume `/app/data` contient la base SQLite `/app/data/atelier29.db` (créée et initialisée au premier accès). Sans volume, les modèles créés dans l'éditeur sont perdus à l'arrêt du conteneur.
+
+## Déploiement
+
+Un push sur `main` déclenche `.github/workflows/deploy.yml` :
+
+1. l'image Docker est construite pour `linux/amd64` ;
+2. elle est publiée sur Docker Hub (`julienfroidefond32/atelier-29`) avec les tags `latest`, version et commit ;
+3. l'image passe le contrôle de vulnérabilités CRITICAL (Trivy) ;
+4. le runner self-hosted du Mac mini récupère la nouvelle image ;
+5. le service `atelier-29` est redéployé via le stack Docker de production (`/Users/julienfroidefond/Sites/docker-stack`), puis Sablier est redémarré.
+
+Le déploiement nécessite les secrets GitHub `DOCKERHUB_USERNAME` et `DOCKERHUB_TOKEN`, ainsi qu'un runner self-hosted sur le Mac mini avec le label `mac-mini`. Les données persistantes (base SQLite) vivent dans un volume de l'hôte, jamais uniquement dans le conteneur.
+
+L'instance de production est disponible à l'adresse [atelier29.julienfroidefond.com](https://atelier29.julienfroidefond.com) et l'endpoint MCP à `https://atelier29.julienfroidefond.com/api/mcp`.
 
 ## Structure
 

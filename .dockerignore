@@ -1,0 +1,14 @@
+node_modules
+.next
+.git
+data
+*.db
+*.db-shm
+*.db-wal
+*.db.backup*
+.env*
+!.env.example
+.DS_Store
+coverage
+tsconfig.tsbuildinfo
+AGENTS.md

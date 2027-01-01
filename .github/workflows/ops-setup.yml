@@ -8,16 +8,33 @@ jobs:
     runs-on: [self-hosted, mac-mini]
     if: github.repository == 'julienfroidefond/atelier-29'
     steps:
-      - name: Inspect stack
+      - name: Inspect stack & routing
         run: |
           set -euo pipefail
           cd /Users/julienfroidefond/Sites/docker-stack
-          echo "== websites compose atelier-29"
-          grep -n -C2 'atelier-29' stacks/websites/compose.yaml || true
-          echo "== proxy compose atelier-29"
-          grep -n -C1 'atelier-29\|atelier29' stacks/proxy/compose.yaml || true
+          echo "== git status"
+          git status --short --branch || true
           echo "== containers"
-          docker ps --format '{{.Names}}\t{{.Status}}' | grep -E 'atelier-29|traefik|sablier' || true
+          docker ps -a --format '{{.Names}}\t{{.Status}}\t{{.Image}}' | grep -E 'atelier-29|traefik|sablier|cloudflared' || true
+          echo "== traefik routers containing atelier"
+          docker exec traefik sh -c 'wget -qO- http://127.0.0.1:8080/api/http/routers 2>/dev/null || curl -sS http://127.0.0.1:8080/api/http/routers' 2>/dev/null | jq -r '.[] | select(.name | test("atelier"; "i")) | [.name,.rule,.status,(.middlewares|join(",")),.service] | @tsv' || echo "(unable to query traefik api)"
+          echo "== sablier groups"
+          docker logs --tail 150 sablier 2>&1 | grep -i 'atelier' | tail -20 || true
+          echo "== cloudflared logs atelier"
+          docker logs --tail 200 cloudflared 2>&1 | grep -i 'atelier29' | tail -20 || true
+          echo "== local traefik request with atelier host"
+          PORT=$(sed -n 's/^PROXY_HTTPS_PORT=//p' .env | head -1 | tr -d '"')
+          echo "proxy_https_port=${PORT:-443}"
+          curl -skS -D - -o /tmp/local_a29.html --max-time 30 -H 'Host: atelier29.julienfroidefond.com' "https://127.0.0.1:${PORT:-443}/" | head -30 || true
+          echo "== local body"
+          head -c 300 /tmp/local_a29.html 2>/dev/null || true
+          echo
+          echo "== container state after local request"
+          docker ps -a --format '{{.Names}}\t{{.Status}}' | grep atelier-29 || true
+          echo "== webserver port direct"
+          curl -sS -D - -o /tmp/local_a29_direct.html --max-time 30 http://127.0.0.1:3035/ | head -20 || true
+          head -c 200 /tmp/local_a29_direct.html 2>/dev/null || true
+          echo
 
       - name: Ensure Cloudflare DNS record
         run: |
@@ -39,13 +56,12 @@ jobs:
           aid=$(printf '%s' "$aresp" | jq -r '.result[0].id // empty')
           payload=$(jq -nc --arg type "$ctype" --arg name "atelier29.julienfroidefond.com" --arg content "$ccontent" --argjson proxied "$cproxied" '{type:$type,name:$name,content:$content,ttl:1,proxied:$proxied}')
           if [ -n "$aid" ]; then
-            echo "updating existing record $aid"
-            r=$(curl -sS -X PATCH -H "Authorization: Bearer $TOKEN" -H 'Content-Type: application/json' --data "$payload" "$API/zones/$zid/dns_records/$aid")
+            echo "record already exists id=$aid"
           else
             echo "creating record"
             r=$(curl -sS -X POST -H "Authorization: Bearer $TOKEN" -H 'Content-Type: application/json' --data "$payload" "$API/zones/$zid/dns_records")
+            ok=$(printf '%s' "$r" | jq -r '.success')
+            echo "cloudflare_success=$ok"
+            printf '%s' "$r" | jq -c '{record: (.result | {name,type,content,proxied}), errors}'
+            [ "$ok" = "true" ]
           fi
-          ok=$(printf '%s' "$r" | jq -r '.success')
-          echo "cloudflare_success=$ok"
-          printf '%s' "$r" | jq -c '{record: (.result | {name,type,content,proxied}), errors}'
-          [ "$ok" = "true" ]

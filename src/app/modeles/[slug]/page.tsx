@@ -4,8 +4,10 @@ import Link from "next/link";
 import { notFound } from "next/navigation";
 import { connection } from "next/server";
 import { ArrowLeft } from "lucide-react";
+import { PatternCreations } from "@/components/PatternCreations";
 import { PatternViewer } from "@/components/PatternViewer";
 import { PrintSheet } from "@/components/PrintSheet";
+import { listPatternComments } from "@/lib/comments";
 import { getPatternBySlug } from "@/lib/repository";
 
 type PageProps = {
@@ -57,7 +59,7 @@ function DetailSkeleton() {
 async function PatternDetail({ params }: PageProps) {
   await connection();
   const { slug } = await params;
-  const pattern = await getPatternBySlug(slug);
+  const [pattern, comments] = await Promise.all([getPatternBySlug(slug), listPatternComments(slug)]);
   if (!pattern) notFound();
 
   const updatedAt = formatDate(pattern.updatedAt);
@@ -106,6 +108,30 @@ async function PatternDetail({ params }: PageProps) {
         <div className="mt-8">
           <PatternViewer pattern={pattern} />
         </div>
+
+        <section
+          id="realisations"
+          aria-labelledby="realisations-title"
+          className="no-print mt-14 border-t border-line pt-10"
+        >
+          <div className="max-w-2xl">
+            <p className="eyebrow flex items-center gap-2">
+              <span className="inline-block h-px w-6 bg-accent" />
+              Vos réalisations
+            </p>
+            <h2
+              id="realisations-title"
+              className="mt-3 font-display text-[clamp(2rem,4vw,2.8rem)] font-semibold leading-[1.04] tracking-[-0.02em]"
+            >
+              Un mot, une photo, une version posée
+            </h2>
+            <p className="mt-3 text-base leading-relaxed text-ink-soft">
+              Partagez votre commentaire ou les photos de votre modèle terminé. Chaque réalisation
+              rejoint la fiche de ce modèle.
+            </p>
+          </div>
+          <PatternCreations key={pattern.slug} slug={pattern.slug} initialComments={comments} />
+        </section>
       </article>
 
       <PrintSheet pattern={pattern} />

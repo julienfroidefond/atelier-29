@@ -27,6 +27,7 @@ Copier `.env.example` en `.env.local` si besoin. Toutes les variables sont optio
 | Variable | Rôle |
 | --- | --- |
 | `ATELIER29_DB_PATH` | Chemin du fichier SQLite local (défaut : `data/atelier29.db`, `:memory:` accepté pour les tests). |
+| `ATELIER29_UPLOAD_DIR` | Dossier de stockage des photos de réalisations (défaut : `uploads` à côté de la base SQLite). |
 | `TURSO_DATABASE_URL` | URL libSQL/Turso distante ; prioritaire sur le fichier local. |
 | `TURSO_AUTH_TOKEN` | Jeton d'authentification Turso. |
 | `MCP_AUTH_TOKEN` | Si défini, protège `POST /api/mcp` par `Authorization: Bearer <jeton>`. |
@@ -34,7 +35,7 @@ Copier `.env.example` en `.env.local` si besoin. Toutes les variables sont optio
 ## Fonctionnalités
 
 - **Galerie** (`/`) : recherche plein texte, filtre par tags, cartes avec aperçu, dimensions et compteurs de perles/couleurs.
-- **Fiche modèle** (`/modeles/[slug]`) : onglets « Aperçu » et « Grille de pose », légende et comptage des perles, impression A4 (ajustée à une seule page) et export PNG.
+- **Fiche modèle** (`/modeles/[slug]`) : onglets « Aperçu » et « Grille de pose », légende et comptage des perles, impression A4 (ajustée à une seule page), export PNG et section « Vos réalisations » pour commenter et partager jusqu'à 4 photos de modèles terminés.
 - **Éditeur** (`/atelier`, `/atelier/[slug]`) : crayon, gomme, pot de peinture, pipette, redimensionnement des colonnes et des lignes (avec annuler/rétablir), annuler/rétablir, palette de 40 perles, fiche (nom, description, tags) et publication immédiate.
 - **Page MCP** (`/mcp`) : aide et exemples de configuration prêts à copier.
 - **API REST** et **serveur MCP** partageant la même base et les mêmes règles de validation.
@@ -46,6 +47,7 @@ Copier `.env.example` en `.env.local` si besoin. Toutes les variables sont optio
 - Formats d'écriture acceptés : `cells`, ou bien `rows` (autant de lignes que nécessaire, toutes de même largeur, symboles, `.` pour le vide) accompagné de `legend` (symbole → code de perle ou hexadécimal). Toute grille rectangulaire est acceptée.
 - Limites : largeur et hauteur de 1 à 256 perles, 65 536 cellules au maximum ; nom ≤ 80 caractères, description ≤ 600, 8 tags maximum de 24 caractères ; une grille vide ou des lignes de largeurs différentes sont refusées.
 - Le slug est dérivé du nom, avec suffixe automatique en cas de collision.
+- Commentaires et photos : sans compte, pseudo optionnel ≤ 50 caractères, message ≤ 1000 caractères, jusqu'à 4 photos par commentaire (8 Mo et 32 Mo maximum). Formats acceptés : JPG, PNG, GIF, WebP et AVIF ; les images sont compressées côté navigateur et leurs octets d'en-tête vérifiés côté serveur. Les photos sont stockées dans `ATELIER29_UPLOAD_DIR` (par défaut `uploads` à côté de la base) et servies par `/api/photos/[id]`. La suppression d'un modèle efface ses commentaires, ses photos et leurs fichiers.
 
 ## Serveur MCP
 
@@ -96,6 +98,9 @@ Le serveur stdio partage la même base que le site (`data/atelier29.db` ou Turso
 | `GET` | `/api/patterns/[slug]` | Modèle complet + résumé. |
 | `PUT` / `PATCH` | `/api/patterns/[slug]` | Met à jour un modèle (partiel accepté). |
 | `DELETE` | `/api/patterns/[slug]` | Supprime un modèle (`204`). |
+| `GET` | `/api/patterns/[slug]/comments` | Commentaires et photos du modèle. |
+| `POST` | `/api/patterns/[slug]/comments` | Ajoute un commentaire et/ou des photos (`multipart/form-data`, `201`). |
+| `GET` | `/api/photos/[id]` | Sert une photo de réalisation (cache immuable). |
 
 Exemple de création par motif et légende :
 
@@ -152,7 +157,7 @@ npm test
 npm run build
 ```
 
-Les tests Vitest couvrent la grille (compilation, analyse, conversions), la validation et le dépôt (base SQLite en mémoire), dans `src/lib/__tests__/`.
+Les tests Vitest couvrent la grille (compilation, analyse, conversions), la validation, le dépôt et les commentaires/photos (base SQLite et dossier d'uploads temporaires), dans `src/lib/__tests__/`.
 
 ## Docker
 
@@ -163,7 +168,7 @@ docker build -t atelier-29 .
 docker run --rm -p 3000:3000 -v atelier-29-data:/app/data atelier-29
 ```
 
-Le volume `/app/data` contient la base SQLite `/app/data/atelier29.db` (créée et initialisée au premier accès). Sans volume, les modèles créés dans l'éditeur sont perdus à l'arrêt du conteneur.
+Le volume `/app/data` contient la base SQLite `/app/data/atelier29.db` (créée et initialisée au premier accès) ainsi que les photos de réalisations dans `/app/data/uploads`. Sans volume, les modèles créés dans l'éditeur et les photos sont perdus à l'arrêt du conteneur.
 
 ## Déploiement
 
@@ -175,7 +180,7 @@ Un push sur `main` déclenche `.github/workflows/deploy.yml` :
 4. le runner self-hosted du Mac mini récupère la nouvelle image ;
 5. le service `atelier-29` est redéployé via le stack Docker de production (`/Users/julienfroidefond/Sites/docker-stack`), puis Sablier est redémarré.
 
-Le déploiement nécessite les secrets GitHub `DOCKERHUB_USERNAME` et `DOCKERHUB_TOKEN`, ainsi qu'un runner self-hosted sur le Mac mini avec le label `mac-mini`. Les données persistantes (base SQLite) vivent dans un volume de l'hôte, jamais uniquement dans le conteneur.
+Le déploiement nécessite les secrets GitHub `DOCKERHUB_USERNAME` et `DOCKERHUB_TOKEN`, ainsi qu'un runner self-hosted sur le Mac mini avec le label `mac-mini`. Les données persistantes (base SQLite et dossier `uploads`) vivent dans un volume de l'hôte, jamais uniquement dans le conteneur.
 
 L'instance de production est disponible à l'adresse [atelier29.julienfroidefond.com](https://atelier29.julienfroidefond.com) et l'endpoint MCP à `https://atelier29.julienfroidefond.com/api/mcp`.
 
@@ -188,11 +193,13 @@ src/
     modeles/[slug]/page.tsx   Fiche modèle
     atelier/                  Éditeur (nouveau / édition)
     mcp/                      Documentation MCP
-    api/patterns/             API REST
+    api/patterns/             API REST (modèles, commentaires)
+    api/photos/               Service des photos de réalisations
     api/mcp/                  Endpoint MCP HTTP Streamable
-  components/                 Galerie, grille, aperçu, éditeur, impression, MCP
+  components/                 Galerie, grille, aperçu, éditeur, impression, MCP, réalisations
   lib/
     db.ts                     Accès libSQL (local ou Turso), schéma et seed
+    comments.ts               Commentaires, validation et stockage des photos
     palette.ts                Palette des 40 perles
     grid.ts                   Compilation et analyse de grille
     validation.ts             Schémas Zod partagés REST/MCP
@@ -202,6 +209,7 @@ src/
     seeds.ts                  Modèles de départ
 mcp/server.ts                 Entrée du serveur MCP stdio
 data/atelier29.db             Base SQLite locale (générée)
+data/uploads/                 Photos de réalisations locales (générées)
 ```
 
 ## Modèles manga et crédits

@@ -54,6 +54,24 @@ const SCHEMA = [
      key TEXT PRIMARY KEY,
      value TEXT NOT NULL
    )`,
+  `CREATE TABLE IF NOT EXISTS pattern_comments (
+     id INTEGER PRIMARY KEY AUTOINCREMENT,
+     pattern_slug TEXT NOT NULL,
+     author TEXT NOT NULL DEFAULT '',
+     message TEXT NOT NULL DEFAULT '',
+     created_at TEXT NOT NULL
+   )`,
+  `CREATE INDEX IF NOT EXISTS idx_pattern_comments_slug
+     ON pattern_comments (pattern_slug, created_at DESC, id DESC)`,
+  `CREATE TABLE IF NOT EXISTS pattern_photos (
+     id INTEGER PRIMARY KEY AUTOINCREMENT,
+     comment_id INTEGER NOT NULL,
+     filename TEXT NOT NULL UNIQUE,
+     mime_type TEXT NOT NULL,
+     size INTEGER NOT NULL,
+     created_at TEXT NOT NULL
+   )`,
+  `CREATE INDEX IF NOT EXISTS idx_pattern_photos_comment ON pattern_photos (comment_id)`,
 ];
 
 async function initialize(db: Client, config: DatabaseConfig): Promise<void> {

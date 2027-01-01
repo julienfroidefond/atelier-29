@@ -17,3 +17,12 @@ export async function readJsonBody(request: Request): Promise<unknown> {
     throw new PayloadError();
   }
 }
+
+/** Lit un formulaire multipart et lève une PayloadError (400) s'il est illisible. */
+export async function readFormData(request: Request): Promise<FormData> {
+  try {
+    return await request.formData();
+  } catch {
+    throw new PayloadError("Le corps de la requête doit être un formulaire multipart valide.");
+  }
+}

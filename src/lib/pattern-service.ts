@@ -1,3 +1,4 @@
+import { deleteCommentsForPattern } from "./comments";
 import { PatternNotFoundError } from "./errors";
 import { createPattern, deletePattern, getPatternBySlug, updatePattern } from "./repository";
 import type { Pattern } from "./types";
@@ -43,5 +44,6 @@ export async function deletePatternBySlug(slug: string): Promise<Pattern> {
   if (!pattern) throw new PatternNotFoundError(slug);
   const removed = await deletePattern(slug);
   if (!removed) throw new PatternNotFoundError(slug);
+  await deleteCommentsForPattern(slug);
   return pattern;
 }

@@ -1,0 +1,191 @@
+# Atelier 29
+
+Galerie, éditeur et serveur MCP de modèles de perles à repasser en pixel art, sur des grilles de **dimensions libres** (de 1 × 1 à **256 × 256 perles**, 65 536 cellules au maximum ; 29 × 29 par défaut dans l'éditeur) et une palette maison de **40 teintes** numérotées de `01` à `40`.
+
+Chaque modèle est publié avec une fiche publique : aperçu, grille de pose numérotée (repères de 5), légende des couleurs avec comptage, impression A4 et export PNG. Un éditeur en ligne permet de dessiner, redimensionner, retoucher et publier ses propres modèles, et un serveur MCP (HTTP ou stdio) donne aux agents la possibilité de les gérer.
+
+## Démarrage
+
+```bash
+npm install
+npm run dev
+```
+
+Ouvrir [http://localhost:3000](http://localhost:3000). La base SQLite locale `data/atelier29.db` est créée automatiquement au premier accès et initialisée avec 5 modèles de départ si elle est vide.
+
+En production :
+
+```bash
+npm run build
+npm start
+```
+
+## Configuration
+
+Copier `.env.example` en `.env.local` si besoin. Toutes les variables sont optionnelles.
+
+| Variable | Rôle |
+| --- | --- |
+| `ATELIER29_DB_PATH` | Chemin du fichier SQLite local (défaut : `data/atelier29.db`, `:memory:` accepté pour les tests). |
+| `TURSO_DATABASE_URL` | URL libSQL/Turso distante ; prioritaire sur le fichier local. |
+| `TURSO_AUTH_TOKEN` | Jeton d'authentification Turso. |
+| `MCP_AUTH_TOKEN` | Si défini, protège `POST /api/mcp` par `Authorization: Bearer <jeton>`. |
+
+## Fonctionnalités
+
+- **Galerie** (`/`) : recherche plein texte, filtre par tags, cartes avec aperçu, dimensions et compteurs de perles/couleurs.
+- **Fiche modèle** (`/modeles/[slug]`) : onglets « Aperçu » et « Grille de pose », légende et comptage des perles, impression A4 (ajustée à une seule page) et export PNG.
+- **Éditeur** (`/atelier`, `/atelier/[slug]`) : crayon, gomme, pot de peinture, pipette, redimensionnement des colonnes et des lignes (avec annuler/rétablir), annuler/rétablir, palette de 40 perles, fiche (nom, description, tags) et publication immédiate.
+- **Page MCP** (`/mcp`) : aide et exemples de configuration prêts à copier.
+- **API REST** et **serveur MCP** partageant la même base et les mêmes règles de validation.
+
+## Palette et formats
+
+- Grille : `cells` = autant de lignes que nécessaire, toutes de même largeur ; chaque cellule contient un code de perle (`"10"`) ou `null` pour une case vide. Les dimensions (`width` × `height`) sont déduites de la matrice, sans migration de base : les modèles historiques restent en 29 × 29.
+- Palette : codes `01` à `40` dans `src/lib/palette.ts`. Un code hexadécimal inconnu est rapproché de la perle la plus proche par distance Lab (CIE76).
+- Formats d'écriture acceptés : `cells`, ou bien `rows` (autant de lignes que nécessaire, toutes de même largeur, symboles, `.` pour le vide) accompagné de `legend` (symbole → code de perle ou hexadécimal). Toute grille rectangulaire est acceptée.
+- Limites : largeur et hauteur de 1 à 256 perles, 65 536 cellules au maximum ; nom ≤ 80 caractères, description ≤ 600, 8 tags maximum de 24 caractères ; une grille vide ou des lignes de largeurs différentes sont refusées.
+- Le slug est dérivé du nom, avec suffixe automatique en cas de collision.
+
+## Serveur MCP
+
+Six outils : `list_palette`, `list_patterns`, `get_pattern`, `create_pattern`, `update_pattern`, `delete_pattern`.
+
+### HTTP Streamable (sans état)
+
+Endpoint : `POST /api/mcp` (JSON-RPC, en-têtes `Content-Type: application/json` et `Accept: application/json, text/event-stream`). Si `MCP_AUTH_TOKEN` est défini, ajouter `Authorization: Bearer <jeton>`.
+
+Configuration client (Claude Desktop, Cursor, Codex…) :
+
+```json
+{
+  "mcpServers": {
+    "atelier-29": {
+      "type": "http",
+      "url": "http://localhost:3000/api/mcp"
+    }
+  }
+}
+```
+
+### stdio (sous-processus local)
+
+```bash
+npm run mcp
+```
+
+```json
+{
+  "mcpServers": {
+    "atelier-29": {
+      "command": "npx",
+      "args": ["tsx", "/chemin/vers/atelier-29/mcp/server.ts"]
+    }
+  }
+}
+```
+
+Le serveur stdio partage la même base que le site (`data/atelier29.db` ou Turso). `npm run dev` n'est pas nécessaire pour l'utiliser.
+
+## API REST
+
+| Méthode | Route | Description |
+| --- | --- | --- |
+| `GET` | `/api/patterns?q=&tag=` | Liste des modèles (résumés). |
+| `POST` | `/api/patterns` | Crée un modèle (`201`). |
+| `GET` | `/api/patterns/[slug]` | Modèle complet + résumé. |
+| `PUT` / `PATCH` | `/api/patterns/[slug]` | Met à jour un modèle (partiel accepté). |
+| `DELETE` | `/api/patterns/[slug]` | Supprime un modèle (`204`). |
+
+Exemple de création par motif et légende :
+
+```bash
+curl -X POST http://localhost:3000/api/patterns \
+  -H 'Content-Type: application/json' \
+  -d '{
+    "name": "Cœur rouge",
+    "description": "Un petit cœur sur fond vide.",
+    "tags": ["classique", "amour"],
+    "rows": [
+      ".............................",
+      ".............................",
+      ".............................",
+      ".............................",
+      ".............................",
+      ".............................",
+      ".............................",
+      ".............................",
+      ".............................",
+      ".............................",
+      "..........RR.....RR..........",
+      ".........RRRR...RRRR.........",
+      ".........RRRRRRRRRRR.........",
+      "..........RRRRRRRRR..........",
+      "...........RRRRRRR...........",
+      "............RRRRR............",
+      ".............RRR.............",
+      "..............R..............",
+      ".............................",
+      ".............................",
+      ".............................",
+      ".............................",
+      ".............................",
+      ".............................",
+      ".............................",
+      ".............................",
+      ".............................",
+      ".............................",
+      "............................."
+    ],
+    "legend": { "R": "10" }
+  }'
+```
+
+Les erreurs sont renvoyées au format `{ "error": "…", "issues": ["…"] }`.
+
+## Tests et qualité
+
+```bash
+npm run lint
+npm run typecheck
+npm test
+npm run build
+```
+
+Les tests Vitest couvrent la grille (compilation, analyse, conversions), la validation et le dépôt (base SQLite en mémoire), dans `src/lib/__tests__/`.
+
+## Structure
+
+```text
+src/
+  app/
+    page.tsx                  Galerie
+    modeles/[slug]/page.tsx   Fiche modèle
+    atelier/                  Éditeur (nouveau / édition)
+    mcp/                      Documentation MCP
+    api/patterns/             API REST
+    api/mcp/                  Endpoint MCP HTTP Streamable
+  components/                 Galerie, grille, aperçu, éditeur, impression, MCP
+  lib/
+    db.ts                     Accès libSQL (local ou Turso), schéma et seed
+    palette.ts                Palette des 40 perles
+    grid.ts                   Compilation et analyse de grille
+    validation.ts             Schémas Zod partagés REST/MCP
+    pattern-service.ts        Création, mise à jour, suppression
+    repository.ts             Lectures et résumés
+    mcp.ts                    Définition des 6 outils MCP
+    seeds.ts                  Modèles de départ
+mcp/server.ts                 Entrée du serveur MCP stdio
+data/atelier29.db             Base SQLite locale (générée)
+```
+
+## Modèles manga et crédits
+
+Les modèles manga publiés dans la galerie sont adaptés de patrons existants et convertis vers la palette de l'atelier. Ils conservent en général les dimensions d'origine, y compris au-delà de 29 × 29 ; quelques grilles ont été détourées et recadrées pour retirer de larges marges vides (précisé dans la description de chaque fiche). La source exacte est rappelée dans la description de chaque fiche :
+
+- **Naruto** : [Uzumaki Clan Symbol](https://makebead.com/patterns/p/uzumaki-clan-symbol-ab95593a60f94751) (MakeBead). **Itachi Uchiha** 29 × 69, d'après « Itachi Uchiha Perler Bead Pattern – Akatsuki Cloak » : [source Pindou](https://pindou.art/en/pattern/3030da2b-67c6-48c8-a424-e02df46bcb8f). **Nuage de l'Akatsuki** 23 × 33 (grille source 52 × 52 recadrée), d'après « Akatsuki Red Cloud » de Keith Dantas : [source MakeBead](https://makebead.com/patterns/p/akatsuki-red-cloud-457b024acd6c49e6).
+- **Demon Slayer** : [Shinobu Kocho](https://pindou.art/en/pattern/5dfc35a1-86f0-4a12-b687-c49edde36732) (Pindou). **Tanjiro Kamado** 53 × 53, d'après « tanjiro kun » de ale : [source MakeBead](https://makebead.com/patterns/p/tanjiro-kun-a8496c6a09e144a3).
+- **One Piece** : **Monkey D. Luffy** 34 × 58, d'après le pixel art « Monkey. D Luffy » d'alicia.goncalves.santos : [source SimplePixelArt](https://simplepixelart.com/art/monkey-d-luffy-4931). **Tony Tony Chopper** 20 × 22, d'après « Tony Tony Chopper Perler Bead Pattern from One Piece » : [source Pindou](https://pindou.art/en/pattern/2d28e274-c305-40c4-94d3-8eefae8878c5). **Jolly Roger du Chapeau de paille** 41 × 37 (grille source 43 × 57 recadrée), d'après « One Piece Straw Hat Pirates Jolly Roger Perler Bead Pattern » : [source Pindou](https://pindou.art/en/pattern/9654d4a7-91e3-4de2-b5e6-0324dc7d8917).
+- **Dragon Ball** : **Vegeta Super Saiyan Blue** 36 × 50, d'après « 龙珠贝吉塔超蓝形态 » de 龙珠拼豆 : [source Pindou](https://pindou.art/en/pattern/0115d179-f3ab-4fd0-9c6b-07d3df3847f4). **Beerus** 35 × 61, d'après « 比鲁斯（龙珠） » de 龙珠拼豆 : [source Pindou](https://pindou.art/en/pattern/1e7fcdb8-c6de-43ae-949f-6ef34032dc54). **Goku Ultra Instinct — Kamehameha** 62 × 68, d'après « 七龙珠 自在极意孙悟空龟派气功 » de 龙珠拼豆 : [source Pindou](https://pindou.art/en/pattern/d720265c-b8a8-4cce-b00e-efbc01cbe432). **Goku Super Saiyan** 32 × 53, d'après « Goku Sjj » de F4B14N CR7Z G4RC14 : [source MakeBead](https://makebead.com/patterns/p/goku-sjj-45c6ec4430cc4183). **Piccolo** 31 × 54, d'après « Piccolo from Dragon Ball perler bead pattern » : [source Pindou](https://pindou.art/en/pattern/be526630-6420-41d6-9073-c2245cc58d96). **Krillin** 27 × 36, d'après « Krillin Dragon Ball Perler Bead Pattern » : [source Pindou](https://pindou.art/en/pattern/89831f0d-3138-4084-ab70-4ffebcb7b0a9). **Les sept boules de cristal** 58 × 60, d'après « Dragon Ball: Seven Dragon Balls Perler Bead Pattern » : [source Pindou](https://pindou.art/en/pattern/1ea5b5c1-ec7f-4f61-a2db-dc0ff8e04d35).
+- **My Hero Academia** : **Izuku Midoriya** 24 × 36 (grille source 36 × 36 recadrée), d'après « Izuku Midoriya » de comficker : [source EasyBeadPattern](https://easybeadpattern.com/patterns/izuku-midoriya).
+- **L'Attaque des Titans** : **Mikasa Ackerman** 31 × 38, d'après « Mikasa Ackerman Perler Bead Pattern » : [source Pindou](https://pindou.art/en/pattern/20f3232f-5ee6-4cd6-80ca-2f68eb6545c4).

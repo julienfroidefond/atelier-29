@@ -1,0 +1,405 @@
+@import "tailwindcss";
+
+:root {
+  --paper: #f4eee2;
+  --paper-deep: #e9dfcc;
+  --card: #fbf7ef;
+  --ink: #1f1c19;
+  --ink-soft: #6a6157;
+  --ink-faint: #918678;
+  --line: #d7cbb6;
+  --line-strong: #b7a98f;
+  --accent: #cf3a2b;
+  --accent-deep: #a82a1d;
+  --green: #2f7e50;
+  --gold: #bf8620;
+}
+
+@theme inline {
+  --color-paper: var(--paper);
+  --color-paper-deep: var(--paper-deep);
+  --color-card: var(--card);
+  --color-ink: var(--ink);
+  --color-ink-soft: var(--ink-soft);
+  --color-ink-faint: var(--ink-faint);
+  --color-line: var(--line);
+  --color-line-strong: var(--line-strong);
+  --color-accent: var(--accent);
+  --color-accent-deep: var(--accent-deep);
+  --color-green: var(--green);
+  --color-gold: var(--gold);
+  --font-sans: var(--font-dm-sans), ui-sans-serif, system-ui, -apple-system, "Segoe UI", sans-serif;
+  --font-display: var(--font-fraunces), "Iowan Old Style", Georgia, serif;
+  --font-mono: var(--font-plex-mono), ui-monospace, "SFMono-Regular", Menlo, monospace;
+}
+
+@layer base {
+  html {
+    scroll-behavior: smooth;
+    -webkit-text-size-adjust: 100%;
+  }
+
+  body {
+    background-color: var(--paper);
+    color: var(--ink);
+    font-family: var(--font-sans);
+    text-rendering: optimizeLegibility;
+  }
+
+  /* Grain de papier très léger, purement décoratif. */
+  body::before {
+    content: "";
+    position: fixed;
+    inset: 0;
+    z-index: 60;
+    pointer-events: none;
+    opacity: 0.13;
+    mix-blend-mode: multiply;
+    background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='180' height='180'%3E%3Cfilter id='n'%3E%3CfeTurbulence type='fractalNoise' baseFrequency='0.85' numOctaves='2' stitchTiles='stitch'/%3E%3C/filter%3E%3Crect width='180' height='180' filter='url(%23n)' opacity='0.6'/%3E%3C/svg%3E");
+  }
+
+  ::selection {
+    background: var(--accent);
+    color: #fff8ef;
+  }
+
+  :focus-visible {
+    outline: 2px solid var(--accent);
+    outline-offset: 2px;
+  }
+
+  a,
+  button {
+    -webkit-tap-highlight-color: transparent;
+  }
+}
+
+@layer components {
+  .wrap {
+    width: 100%;
+    max-width: 1200px;
+    margin-inline: auto;
+    padding-inline: 1.25rem;
+  }
+
+  @media (min-width: 640px) {
+    .wrap {
+      padding-inline: 2rem;
+    }
+  }
+
+  @media (min-width: 1024px) {
+    .wrap {
+      padding-inline: 2.5rem;
+    }
+  }
+
+  .eyebrow {
+    font-family: var(--font-mono);
+    font-size: 0.6875rem;
+    letter-spacing: 0.18em;
+    text-transform: uppercase;
+    color: var(--ink-soft);
+  }
+
+  .btn {
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    gap: 0.5rem;
+    border-radius: 0.55rem;
+    border: 1px solid transparent;
+    padding: 0.72rem 1.1rem;
+    font-family: var(--font-mono);
+    font-size: 0.72rem;
+    font-weight: 500;
+    letter-spacing: 0.12em;
+    text-transform: uppercase;
+    line-height: 1;
+    white-space: nowrap;
+    cursor: pointer;
+    user-select: none;
+    transition:
+      transform 0.16s ease,
+      box-shadow 0.16s ease,
+      background-color 0.16s ease,
+      color 0.16s ease,
+      border-color 0.16s ease;
+  }
+
+  .btn:disabled {
+    opacity: 0.5;
+    cursor: not-allowed;
+    transform: none !important;
+    box-shadow: none !important;
+  }
+
+  .btn-ink {
+    background: var(--ink);
+    color: #fbf7ef;
+  }
+
+  .btn-ink:hover:not(:disabled) {
+    background: #0d0c0a;
+    transform: translate(-1px, -1px);
+    box-shadow: 3px 3px 0 var(--accent);
+  }
+
+  .btn-accent {
+    background: var(--accent);
+    color: #fff8ef;
+  }
+
+  .btn-accent:hover:not(:disabled) {
+    background: var(--accent-deep);
+    transform: translate(-1px, -1px);
+    box-shadow: 3px 3px 0 var(--ink);
+  }
+
+  .btn-outline {
+    border-color: var(--line-strong);
+    color: var(--ink);
+    background: transparent;
+  }
+
+  .btn-outline:hover:not(:disabled) {
+    background: var(--card);
+    border-color: var(--ink);
+  }
+
+  .btn-ghost {
+    color: var(--ink-soft);
+    background: transparent;
+    padding-inline: 0.75rem;
+  }
+
+  .btn-ghost:hover:not(:disabled) {
+    color: var(--ink);
+    background: rgba(31, 28, 25, 0.06);
+  }
+
+  .btn-danger {
+    border-color: rgba(207, 58, 43, 0.45);
+    color: var(--accent-deep);
+    background: transparent;
+  }
+
+  .btn-danger:hover:not(:disabled) {
+    background: rgba(207, 58, 43, 0.08);
+    border-color: var(--accent);
+  }
+
+  .btn-sm {
+    padding: 0.52rem 0.8rem;
+    font-size: 0.66rem;
+  }
+
+  .btn-icon {
+    padding: 0.55rem;
+  }
+
+  .tag {
+    display: inline-flex;
+    align-items: center;
+    gap: 0.3rem;
+    border: 1px solid var(--line);
+    border-radius: 999px;
+    background: var(--paper);
+    padding: 0.2rem 0.62rem;
+    font-family: var(--font-mono);
+    font-size: 0.64rem;
+    letter-spacing: 0.04em;
+    color: var(--ink-soft);
+    white-space: nowrap;
+  }
+
+  .panel {
+    background: var(--card);
+    border: 1px solid var(--line);
+    border-radius: 1.1rem;
+    box-shadow:
+      0 1px 0 rgba(255, 255, 255, 0.65) inset,
+      0 22px 45px -38px rgba(31, 28, 25, 0.6);
+  }
+
+  .dot-paper {
+    background-color: var(--paper-deep);
+    background-image: radial-gradient(rgba(31, 28, 25, 0.13) 1px, transparent 1.2px);
+    background-size: 14px 14px;
+  }
+
+  .field {
+    width: 100%;
+    border-radius: 0.6rem;
+    border: 1px solid var(--line-strong);
+    background: var(--card);
+    padding: 0.65rem 0.8rem;
+    font-size: 0.9rem;
+    color: var(--ink);
+  }
+
+  .field::placeholder {
+    color: var(--ink-faint);
+  }
+
+  .field:focus {
+    outline: none;
+    border-color: var(--ink);
+    box-shadow: 0 0 0 3px rgba(31, 28, 25, 0.08);
+  }
+
+  .field-label {
+    font-family: var(--font-mono);
+    font-size: 0.66rem;
+    letter-spacing: 0.14em;
+    text-transform: uppercase;
+    color: var(--ink-soft);
+  }
+
+  /* Grille de pose : cases numérotées, de dimensions libres, dimensionnée par son conteneur. */
+  .bead-grid-wrap {
+    container-type: inline-size;
+    width: 100%;
+  }
+
+  .bead-grid {
+    display: grid;
+    gap: 1px;
+    padding: 1px;
+    background: var(--line);
+    border: 1px solid var(--line-strong);
+    border-radius: 0.4rem;
+    overflow: hidden;
+    font-family: var(--font-mono);
+    line-height: 1;
+    -webkit-user-select: none;
+    user-select: none;
+  }
+
+  .bead-cell {
+    aspect-ratio: 1 / 1;
+    min-width: 0;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    background: var(--card);
+    position: relative;
+  }
+
+  .bead-head {
+    background: var(--paper-deep);
+    color: var(--ink-soft);
+    font-size: 0.78em;
+    font-weight: 500;
+    letter-spacing: 0;
+  }
+
+  .bead-corner {
+    background: var(--paper-deep);
+  }
+
+  .bead-code {
+    font-size: 0.9em;
+    font-weight: 600;
+    letter-spacing: -0.02em;
+    pointer-events: none;
+  }
+
+  .bead-major-r {
+    box-shadow: inset -2px 0 0 var(--line-strong);
+  }
+
+  .bead-major-b {
+    box-shadow: inset 0 -2px 0 var(--line-strong);
+  }
+
+  .bead-major-r.bead-major-b {
+    box-shadow:
+      inset -2px 0 0 var(--line-strong),
+      inset 0 -2px 0 var(--line-strong);
+  }
+
+  /* Éditeur : pas de sélection accidentelle pendant le dessin. */
+  .editor-grid {
+    touch-action: none;
+    cursor: crosshair;
+  }
+}
+
+/* -------------------------------------------------------------------------- */
+/*  Impression : la page modèle devient une fiche de pose A4                   */
+/* -------------------------------------------------------------------------- */
+
+.print-only {
+  display: none;
+}
+
+@media print {
+  @page {
+    size: A4 portrait;
+    margin: 10mm;
+  }
+
+  html,
+  body {
+    background: #fff !important;
+  }
+
+  body::before {
+    display: none !important;
+  }
+
+  .no-print {
+    display: none !important;
+  }
+
+  .print-only {
+    display: block !important;
+  }
+
+  main {
+    padding: 0 !important;
+  }
+
+  .wrap {
+    max-width: none !important;
+    padding: 0 !important;
+  }
+
+  * {
+    -webkit-print-color-adjust: exact !important;
+    print-color-adjust: exact !important;
+  }
+
+  .print-sheet {
+    color: #000;
+    break-inside: avoid;
+  }
+
+  .print-sheet .bead-grid-wrap {
+    max-width: 170mm;
+    margin-inline: auto;
+    break-inside: avoid;
+  }
+
+  .print-sheet .bead-grid {
+    border-color: #000;
+    background: #000;
+    border-radius: 0;
+  }
+
+  .print-avoid-break {
+    break-inside: avoid;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  *,
+  *::before,
+  *::after {
+    animation-duration: 0.01ms !important;
+    animation-iteration-count: 1 !important;
+    transition-duration: 0.01ms !important;
+    scroll-behavior: auto !important;
+  }
+}

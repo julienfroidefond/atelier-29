@@ -1,0 +1,28 @@
+name: Ops docker-stack sync check
+
+on:
+  workflow_dispatch:
+
+jobs:
+  check:
+    runs-on: [self-hosted, mac-mini]
+    if: github.repository == 'julienfroidefond/atelier-29'
+    steps:
+      - name: Inspect docker-stack checkout
+        run: |
+          set -euo pipefail
+          cd /Users/julienfroidefond/Sites/docker-stack
+          echo "== branch & status"
+          git status --short --branch
+          echo "== log"
+          git log --oneline -4
+          echo "== remote"
+          git remote -v
+          echo "== diff stat"
+          git diff --stat
+          echo "== diff"
+          git diff -- stacks/websites/compose.yaml stacks/proxy/compose.yaml
+          echo "== untracked files"
+          git ls-files --others --exclude-standard
+          echo "== diff cached stat"
+          git diff --cached --stat

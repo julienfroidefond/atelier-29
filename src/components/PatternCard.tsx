@@ -21,7 +21,7 @@ export function PatternCard({ pattern, featured = false }: PatternCardProps) {
         <PixelArt
           cells={pattern.cells}
           label={`Aperçu du modèle ${pattern.name}`}
-          className={`h-auto w-full ${featured ? "max-w-[250px]" : "max-w-[200px]"} transition-transform duration-300 group-hover:scale-[1.035] [filter:drop-shadow(0_12px_14px_rgba(31,28,25,0.2))]`}
+          className={`h-full w-full ${featured ? "max-h-[250px] max-w-[250px]" : "max-h-[200px] max-w-[200px]"} transition-transform duration-300 group-hover:scale-[1.035] [filter:drop-shadow(0_12px_14px_rgba(31,28,25,0.2))]`}
         />
       </div>
       <div className="flex flex-1 flex-col p-5">

@@ -82,7 +82,7 @@ function GallerySkeleton() {
   return (
     <div aria-hidden>
       <div className="h-16 animate-pulse border-y border-line bg-paper-deep/40" />
-      <div className="mt-8 grid gap-6 sm:grid-cols-2 lg:grid-cols-3">
+      <div className="mt-8 grid grid-cols-1 gap-6 sm:grid-cols-2 lg:grid-cols-3">
         {[0, 1, 2].map((index) => (
           <div key={index} className="panel overflow-hidden">
             <div className="dot-paper aspect-[5/4] animate-pulse" />

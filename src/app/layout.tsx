@@ -47,25 +47,25 @@ export default function RootLayout({ children }: { children: ReactNode }) {
     >
       <body className="flex min-h-full flex-col">
         <header className="no-print sticky top-0 z-40 border-b border-line/80 bg-paper/85 backdrop-blur-md">
-          <div className="wrap flex h-16 items-center justify-between gap-4">
-            <Link href="/" className="group flex items-center gap-2.5" aria-label="Atelier 29 — accueil">
+          <div className="wrap flex h-16 items-center justify-between gap-2 sm:gap-4">
+            <Link href="/" className="group flex shrink-0 items-center gap-2.5" aria-label="Atelier 29 — accueil">
               <span
                 aria-hidden
                 className="relative flex h-7 w-7 items-center justify-center rounded-full bg-accent shadow-[inset_0_-2px_0_rgba(0,0,0,0.18)] transition-transform group-hover:-rotate-12"
               >
                 <span className="h-2.5 w-2.5 rounded-full bg-paper" />
               </span>
-              <span className="font-display text-[1.35rem] font-semibold leading-none tracking-tight">
+              <span className="font-display text-[1.2rem] font-semibold leading-none tracking-tight sm:text-[1.35rem]">
                 Atelier <span className="text-accent">29</span>
               </span>
             </Link>
 
-            <nav aria-label="Navigation principale" className="flex items-center gap-1 sm:gap-2">
+            <nav aria-label="Navigation principale" className="flex items-center gap-0.5 sm:gap-2">
               {NAV_LINKS.map((link) => (
                 <Link
                   key={link.href}
                   href={link.href}
-                  className="rounded-md px-2 py-2 font-mono text-[0.68rem] uppercase tracking-[0.1em] text-ink-soft transition-colors hover:bg-ink/5 hover:text-ink sm:px-3 sm:text-[0.7rem]"
+                  className="rounded-md px-1.5 py-2 font-mono text-[0.62rem] uppercase tracking-[0.06em] text-ink-soft transition-colors hover:bg-ink/5 hover:text-ink sm:px-3 sm:text-[0.7rem] sm:tracking-[0.1em]"
                 >
                   {link.label}
                 </Link>

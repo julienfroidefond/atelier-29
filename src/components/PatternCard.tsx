@@ -26,7 +26,7 @@ export function PatternCard({ pattern, featured = false }: PatternCardProps) {
       </div>
       <div className="flex flex-1 flex-col p-5">
         <div className="flex items-start justify-between gap-3">
-          <h3 className="font-display text-[1.3rem] font-semibold leading-tight tracking-tight">
+          <h3 className="min-w-0 font-display text-[1.3rem] font-semibold leading-tight tracking-tight [overflow-wrap:anywhere]">
             {pattern.name}
           </h3>
           <ArrowUpRight
@@ -35,7 +35,9 @@ export function PatternCard({ pattern, featured = false }: PatternCardProps) {
           />
         </div>
         {pattern.description ? (
-          <p className="mt-2 line-clamp-2 text-sm leading-relaxed text-ink-soft">{pattern.description}</p>
+          <p className="mt-2 line-clamp-2 text-sm leading-relaxed text-ink-soft [overflow-wrap:anywhere]">
+            {pattern.description}
+          </p>
         ) : null}
 
         {pattern.tags.length > 0 ? (

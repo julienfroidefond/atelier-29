@@ -199,9 +199,9 @@ export function PatternGallery({ patterns }: PatternGalleryProps) {
       </div>
 
       {filtered.length > 0 ? (
-        <ul className="mt-5 grid gap-6 sm:grid-cols-2 lg:grid-cols-3">
+        <ul className="mt-5 grid grid-cols-1 gap-6 sm:grid-cols-2 lg:grid-cols-3">
           {filtered.map((pattern) => (
-            <li key={pattern.slug}>
+            <li key={pattern.slug} className="min-w-0">
               <PatternCard pattern={pattern} />
             </li>
           ))}

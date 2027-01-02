@@ -15,9 +15,13 @@ export async function generateMetadata({ params }: PageProps): Promise<Metadata>
   const { slug } = await params;
   try {
     const pattern = await getPatternBySlug(slug);
-    return { title: pattern ? `Modifier ${pattern.name}` : "Modèle introuvable" };
+    return {
+      title: pattern ? `Modifier ${pattern.name}` : "Modèle introuvable",
+      // Page d'édition : hors index, mais les liens restent suivis.
+      robots: { index: false, follow: true },
+    };
   } catch {
-    return { title: "Modifier un modèle" };
+    return { title: "Modifier un modèle", robots: { index: false, follow: true } };
   }
 }
 

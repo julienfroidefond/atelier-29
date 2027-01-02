@@ -14,12 +14,15 @@ import {
   Trash2,
 } from "lucide-react";
 import { CodeBlock, McpSetup } from "@/components/McpSetup";
+import { pageMetadata } from "@/lib/seo";
 
-export const metadata: Metadata = {
+export const metadata: Metadata = pageMetadata({
   title: "Serveur MCP & API",
   description:
     "Connectez un agent au serveur MCP d'Atelier 29 (HTTP Streamable ou stdio) pour lister, lire, créer, modifier et supprimer des modèles de perles à repasser, et convertir une image en grille pixel art.",
-};
+  path: "/mcp",
+  keywords: ["serveur MCP", "API perles à repasser", "MCP pixel art", "agent IA pixel art"],
+});
 
 function buildExampleRows(): string[] {
   const rows = Array.from({ length: 29 }, () => Array.from({ length: 29 }, () => "."));

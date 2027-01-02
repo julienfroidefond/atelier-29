@@ -1,7 +1,22 @@
-import type { Metadata } from "next";
+import type { Metadata, Viewport } from "next";
 import type { ReactNode } from "react";
 import { DM_Sans, Fraunces, IBM_Plex_Mono } from "next/font/google";
 import Link from "next/link";
+import { JsonLd } from "@/components/JsonLd";
+import {
+  DEFAULT_OG_ALT,
+  OG_IMAGE_PATH,
+  OG_IMAGE_SIZE,
+  SITE_DESCRIPTION,
+  SITE_KEYWORDS,
+  SITE_LOCALE,
+  SITE_NAME,
+  SITE_TITLE,
+  SITE_URL,
+  TWITTER_IMAGE_PATH,
+  organizationJsonLd,
+  websiteJsonLd,
+} from "@/lib/seo";
 import "./globals.css";
 
 const fraunces = Fraunces({
@@ -24,13 +39,60 @@ const plexMono = IBM_Plex_Mono({
 });
 
 export const metadata: Metadata = {
+  metadataBase: new URL(SITE_URL),
   title: {
-    default: "Atelier 29 — modèles de perles à repasser",
-    template: "%s · Atelier 29",
+    default: SITE_TITLE,
+    template: `%s · ${SITE_NAME}`,
   },
-  description:
-    "Galerie de modèles de perles à repasser en pixel art, sur grilles de dimensions libres : aperçu, grille de pose imprimable, éditeur en ligne et serveur MCP pour les agents.",
-  applicationName: "Atelier 29",
+  description: SITE_DESCRIPTION,
+  keywords: [...SITE_KEYWORDS],
+  applicationName: SITE_NAME,
+  authors: [{ name: SITE_NAME, url: SITE_URL }],
+  creator: SITE_NAME,
+  publisher: SITE_NAME,
+  openGraph: {
+    type: "website",
+    siteName: SITE_NAME,
+    locale: SITE_LOCALE,
+    url: SITE_URL,
+    title: SITE_TITLE,
+    description: SITE_DESCRIPTION,
+    images: [
+      {
+        url: OG_IMAGE_PATH,
+        width: OG_IMAGE_SIZE.width,
+        height: OG_IMAGE_SIZE.height,
+        alt: DEFAULT_OG_ALT,
+      },
+    ],
+  },
+  twitter: {
+    card: "summary_large_image",
+    title: SITE_TITLE,
+    description: SITE_DESCRIPTION,
+    images: [{ url: TWITTER_IMAGE_PATH, alt: DEFAULT_OG_ALT }],
+  },
+  robots: {
+    index: true,
+    follow: true,
+    googleBot: {
+      index: true,
+      follow: true,
+      "max-image-preview": "large",
+      "max-snippet": -1,
+      "max-video-preview": -1,
+    },
+  },
+  formatDetection: {
+    telephone: false,
+    email: false,
+    address: false,
+  },
+};
+
+export const viewport: Viewport = {
+  themeColor: "#f4eee2",
+  colorScheme: "light",
 };
 
 const NAV_LINKS = [
@@ -46,6 +108,7 @@ export default function RootLayout({ children }: { children: ReactNode }) {
       className={`${fraunces.variable} ${dmSans.variable} ${plexMono.variable} h-full antialiased`}
     >
       <body className="flex min-h-full flex-col">
+        <JsonLd data={[websiteJsonLd(), organizationJsonLd()]} />
         <header className="no-print sticky top-0 z-40 border-b border-line/80 bg-paper/85 backdrop-blur-md">
           <div className="wrap flex h-16 items-center justify-between gap-2 sm:gap-4">
             <Link href="/" className="group flex shrink-0 items-center gap-2.5" aria-label="Atelier 29 — accueil">

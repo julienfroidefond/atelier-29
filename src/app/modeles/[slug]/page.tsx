@@ -4,12 +4,20 @@ import Link from "next/link";
 import { notFound } from "next/navigation";
 import { connection } from "next/server";
 import { ArrowLeft } from "lucide-react";
+import { JsonLd } from "@/components/JsonLd";
 import { PatternCreations } from "@/components/PatternCreations";
 import { PatternTagList } from "@/components/PatternTagList";
 import { PatternViewer } from "@/components/PatternViewer";
 import { PrintSheet } from "@/components/PrintSheet";
 import { listPatternComments } from "@/lib/comments";
 import { getPatternBySlug } from "@/lib/repository";
+import {
+  OG_IMAGE_SIZE,
+  breadcrumbJsonLd,
+  pageMetadata,
+  patternDescription,
+  visualArtworkJsonLd,
+} from "@/lib/seo";
 
 type PageProps = {
   params: Promise<{ slug: string }>;
@@ -25,17 +33,27 @@ export async function generateMetadata({ params }: PageProps): Promise<Metadata>
   const { slug } = await params;
   try {
     const pattern = await getPatternBySlug(slug);
-    if (!pattern) return { title: "Modèle introuvable" };
-    const description =
-      pattern.description ||
-      `Modèle de perles à repasser « ${pattern.name} » sur grille ${pattern.width} × ${pattern.height} : aperçu et grille de pose.`;
-    return {
+    if (!pattern) {
+      return { title: "Modèle introuvable", robots: { index: false, follow: false } };
+    }
+    const basePath = `/modeles/${pattern.slug}`;
+    const imageAlt = `Aperçu du modèle ${pattern.name} — grille ${pattern.width} × ${pattern.height}`;
+    return pageMetadata({
       title: pattern.name,
-      description,
-      openGraph: { title: `${pattern.name} · Atelier 29`, description },
-    };
+      description: patternDescription(pattern, 160),
+      path: basePath,
+      type: "article",
+      image: {
+        url: `${basePath}/opengraph-image`,
+        alt: imageAlt,
+        width: OG_IMAGE_SIZE.width,
+        height: OG_IMAGE_SIZE.height,
+      },
+      twitterImage: { url: `${basePath}/twitter-image`, alt: imageAlt },
+      keywords: [pattern.name, ...pattern.tags, "perles à repasser", "pixel art"],
+    });
   } catch {
-    return { title: "Modèle" };
+    return { title: "Modèle", robots: { index: false, follow: true } };
   }
 }
 
@@ -67,6 +85,12 @@ async function PatternDetail({ params }: PageProps) {
 
   return (
     <>
+      <JsonLd
+        data={[
+          visualArtworkJsonLd(pattern),
+          breadcrumbJsonLd([{ name: "Accueil", path: "/" }, { name: pattern.name }]),
+        ]}
+      />
       <article className="no-print">
         <Link
           href="/"

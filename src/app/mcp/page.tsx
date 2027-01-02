@@ -257,8 +257,8 @@ export default function McpPage() {
           Confier une image à l&apos;agent
         </h2>
         <p className="mt-3 max-w-2xl text-sm leading-relaxed text-ink-soft">
-          Le site n&apos;intègre pas de convertisseur dans l&apos;éditeur : la conversion passe par le serveur
-          MCP. L&apos;agent appelle <code className="font-mono text-xs text-ink">convert_image</code> avec une
+          La conversion est aussi disponible dans l&apos;éditeur du site (bouton « Importer une image ») ; pour
+          confier une image à un agent, la conversion passe par le serveur MCP. L&apos;agent appelle <code className="font-mono text-xs text-ink">convert_image</code> avec une
           source d&apos;image, inspecte l&apos;aperçu PNG renvoyé, ajuste les paramètres si nécessaire, puis publie
           la grille avec <code className="font-mono text-xs text-ink">create_pattern</code>.
         </p>

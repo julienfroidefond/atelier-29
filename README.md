@@ -2,7 +2,7 @@
 
 Galerie, éditeur et serveur MCP de modèles de perles à repasser en pixel art, sur des grilles de **dimensions libres** (de 1 × 1 à **256 × 256 perles**, 65 536 cellules au maximum ; 29 × 29 par défaut dans l'éditeur) et une palette maison de **40 teintes** numérotées de `01` à `40`.
 
-Chaque modèle est publié avec une fiche publique : aperçu, grille de pose numérotée (repères de 5), légende des couleurs avec comptage, impression A4 et export PNG. Un éditeur en ligne permet de dessiner, redimensionner, retoucher et publier ses propres modèles, et un serveur MCP (HTTP ou stdio) donne aux agents la possibilité de les gérer et de convertir une image en grille pixel art.
+Chaque modèle est publié avec une fiche publique : aperçu, grille de pose numérotée (repères de 5), légende des couleurs avec comptage, impression A4 et export PNG. Un éditeur en ligne permet de dessiner, redimensionner, retoucher, importer une image convertie en grille et publier ses propres modèles, et un serveur MCP (HTTP ou stdio) donne aux agents la possibilité de les gérer et de convertir une image en grille pixel art.
 
 ## Démarrage
 
@@ -36,9 +36,9 @@ Copier `.env.example` en `.env.local` si besoin. Toutes les variables sont optio
 
 - **Galerie** (`/`) : recherche plein texte, filtre par tags, cartes avec aperçu, dimensions et compteurs de perles/couleurs.
 - **Fiche modèle** (`/modeles/[slug]`) : onglets « Aperçu » et « Grille de pose », légende et comptage des perles, impression A4 (ajustée à une seule page), export PNG et section « Vos réalisations » pour commenter et partager jusqu'à 4 photos de modèles terminés.
-- **Éditeur** (`/atelier`, `/atelier/[slug]`) : crayon, gomme, pot de peinture, pipette, redimensionnement des colonnes et des lignes (avec annuler/rétablir), annuler/rétablir, palette de 40 perles, fiche (nom, description, tags) et publication immédiate.
+- **Éditeur** (`/atelier`, `/atelier/[slug]`) : crayon, gomme, pot de peinture, pipette, redimensionnement des colonnes et des lignes (avec annuler/rétablir), annuler/rétablir, palette de 40 perles, import d'une image convertie en grille (aperçu, réglages et application annulable), fiche (nom, description, tags) et publication immédiate.
 - **Page MCP** (`/mcp`) : aide et exemples de configuration prêts à copier.
-- **Conversion d'image via MCP** : un agent peut transformer une image (URL, data URL ou base64) en grille de perles, inspecter un aperçu PNG et publier le modèle ; il n'y a pas de convertisseur dans l'éditeur du site.
+- **Conversion d'image** : l'éditeur propose « Importer une image » (envoi à `/api/convert-image`, aperçu PNG et réglages, puis chargement de la grille dans l'éditeur) ; un agent peut aussi transformer une image (URL, data URL ou base64) en grille de perles via MCP, inspecter un aperçu PNG et publier le modèle.
 - **API REST** et **serveur MCP** partageant la même base et les mêmes règles de validation.
 
 ## Palette et formats
@@ -49,7 +49,7 @@ Copier `.env.example` en `.env.local` si besoin. Toutes les variables sont optio
 - Limites : largeur et hauteur de 1 à 256 perles, 65 536 cellules au maximum ; nom ≤ 80 caractères, description ≤ 600, 8 tags maximum de 24 caractères ; une grille vide ou des lignes de largeurs différentes sont refusées.
 - Le slug est dérivé du nom, avec suffixe automatique en cas de collision.
 - Commentaires et photos : sans compte, pseudo optionnel ≤ 50 caractères, message ≤ 1000 caractères, jusqu'à 4 photos par commentaire (8 Mo et 32 Mo maximum). Formats acceptés : JPG, PNG, GIF, WebP et AVIF ; les images sont compressées côté navigateur et leurs octets d'en-tête vérifiés côté serveur. Les photos sont stockées dans `ATELIER29_UPLOAD_DIR` (par défaut `uploads` à côté de la base) et servies par `/api/photos/[id]`. La suppression d'un modèle efface ses commentaires, ses photos et leurs fichiers.
-- Conversion d'image (MCP) : sources acceptées : URL `http(s)` publique, data URL `data:image/…;base64,…` ou chaîne base64 brute ; formats décodés : JPEG, PNG, GIF, WebP, AVIF/HEIF et TIFF. Redimensionnement `sharp` avec largeur par défaut 48 (max 256, hauteur déduite du ratio), `fit` contain/cover/fill, détourage optionnel du fond (`keep`, `auto` par détection des bords ou `#RRGGBB`, remplissage 4-connexe depuis les bords avec tolérance Lab), quantification vers les 40 teintes par distance Lab, `maxColors` (défaut 16), dithering Floyd–Steinberg optionnel et recadrage des marges vides (`trim`, activé par défaut). Transparence (alpha < 128) → case vide. Les URL distantes sont protégées contre le SSRF (http/https uniquement, adresses privées/locales/réservées bloquées après résolution DNS et à chaque redirection, 4 redirections, 10 Mo et 15 s maximum).
+- Conversion d'image (éditeur et MCP) : même pipeline `sharp` et mêmes règles ; sources MCP acceptées : URL `http(s)` publique, data URL `data:image/…;base64,…` ou chaîne base64 brute ; formats décodés : JPEG, PNG, GIF, WebP, AVIF/HEIF et TIFF. Redimensionnement avec largeur par défaut 48 (max 256, hauteur déduite du ratio), `fit` contain/cover/fill, détourage optionnel du fond (`keep`, `auto` par détection des bords ou `#RRGGBB`, remplissage 4-connexe depuis les bords avec tolérance Lab), quantification vers les 40 teintes par distance Lab, `maxColors` (défaut 16), dithering Floyd–Steinberg optionnel et recadrage des marges vides (`trim`, activé par défaut). Transparence (alpha < 128) → case vide. Les URL distantes sont protégées contre le SSRF (http/https uniquement, adresses privées/locales/réservées bloquées après résolution DNS et à chaque redirection, 4 redirections, 10 Mo et 15 s maximum).
 
 ## Serveur MCP
 
@@ -173,7 +173,7 @@ npm test
 npm run build
 ```
 
-Les tests Vitest couvrent la grille (compilation, analyse, conversions), la validation, le dépôt, les commentaires/photos (base SQLite et dossier d'uploads temporaires), la conversion d'image (détourage, quantification, dithering, aperçu PNG, garde SSRF, pipeline `sharp`) et les outils MCP via un transport en mémoire, dans `src/lib/__tests__/`.
+Les tests Vitest couvrent la grille (compilation, analyse, conversions), la validation, le dépôt, les commentaires/photos (base SQLite et dossier d'uploads temporaires), la conversion d'image (détourage, quantification, dithering, aperçu PNG, garde SSRF, pipeline `sharp`, route `/api/convert-image`) et les outils MCP via un transport en mémoire, dans `src/lib/__tests__/`.
 
 ## Docker
 
@@ -210,6 +210,7 @@ src/
     atelier/                  Éditeur (nouveau / édition)
     mcp/                      Documentation MCP
     api/patterns/             API REST (modèles, commentaires)
+    api/convert-image/        Conversion d'image de l'éditeur (multipart → grille + aperçu)
     api/photos/               Service des photos de réalisations
     api/mcp/                  Endpoint MCP HTTP Streamable
   components/                 Galerie, grille, aperçu, éditeur, impression, MCP, réalisations

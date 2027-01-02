@@ -8,6 +8,7 @@ import {
   Check,
   Eraser,
   ExternalLink,
+  ImageUp,
   PaintBucket,
   Pencil,
   Pipette,
@@ -16,6 +17,7 @@ import {
   Trash2,
   Undo2,
 } from "lucide-react";
+import { ImageImportDialog, type ImportedGridSummary } from "@/components/ImageImportDialog";
 import { analyzeCells, cloneCells, createEmptyCells, getGridDimensions, resizeCells } from "@/lib/grid";
 import { BEAD_PALETTE, contrastText, getBeadColor } from "@/lib/palette";
 import { MAX_GRID_HEIGHT, MAX_GRID_WIDTH, type Cells, type Pattern } from "@/lib/types";
@@ -93,6 +95,7 @@ export function Editor({ initialPattern = null }: EditorProps) {
   const [error, setError] = useState<string | null>(null);
   const [issues, setIssues] = useState<string[]>([]);
   const [savedMessage, setSavedMessage] = useState<string | null>(null);
+  const [importOpen, setImportOpen] = useState(false);
 
   const gridRef = useRef<HTMLDivElement>(null);
   const strokeRef = useRef<StrokeState | null>(null);
@@ -237,6 +240,18 @@ export function Editor({ initialPattern = null }: EditorProps) {
     pushHistory(cellsRef.current);
     updateCells(resizeCells(cellsRef.current, nextWidth, nextHeight));
     setSavedMessage(null);
+  };
+
+  const handleImport = (imported: Cells, summary: ImportedGridSummary) => {
+    finishStroke();
+    pushHistory(cellsRef.current);
+    updateCells(imported);
+    syncSizeInputs(imported);
+    setError(null);
+    setIssues([]);
+    setSavedMessage(
+      `Image convertie et chargée : ${summary.width} × ${summary.height}, ${summary.beads} perles, ${summary.colors} ${summary.colors > 1 ? "teintes" : "teinte"}.`,
+    );
   };
 
   const chooseColor = (code: string) => {
@@ -387,6 +402,14 @@ export function Editor({ initialPattern = null }: EditorProps) {
                   <Redo2 aria-hidden className="h-4 w-4" />
                 </button>
                 <span aria-hidden className="mx-1 h-5 w-px bg-line" />
+                <button
+                  type="button"
+                  onClick={() => setImportOpen(true)}
+                  title="Importer une image et la convertir en grille de perles"
+                  className="btn btn-outline btn-sm"
+                >
+                  <ImageUp aria-hidden className="h-3.5 w-3.5" /> Importer une image
+                </button>
                 <button
                   type="button"
                   onClick={clearGrid}
@@ -691,6 +714,13 @@ export function Editor({ initialPattern = null }: EditorProps) {
           </section>
         </aside>
       </div>
+
+      <ImageImportDialog
+        open={importOpen}
+        hasExistingArtwork={analysis.beads > 0}
+        onClose={() => setImportOpen(false)}
+        onApply={handleImport}
+      />
     </form>
   );
 }

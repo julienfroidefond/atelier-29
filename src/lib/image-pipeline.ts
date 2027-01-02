@@ -568,8 +568,7 @@ export async function renderCellsPng(cells: Cells, scale?: number): Promise<Prev
   return { png, width: rgba.width, height: rgba.height, scale: safeScale };
 }
 
-export interface ConvertImageInput {
-  source: string;
+export interface ConvertImageOptions {
   width?: number;
   height?: number;
   fit?: ImageFit;
@@ -580,22 +579,30 @@ export interface ConvertImageInput {
   trim?: boolean;
 }
 
-export interface ConvertImageResult {
+export interface ConvertImageInput extends ConvertImageOptions {
+  source: string;
+}
+
+export interface ConvertedImage {
   cells: Cells;
   notes: string[];
   sourceWidth: number;
   sourceHeight: number;
   sourceFormat: string;
+}
+
+export interface ConvertImageResult extends ConvertedImage {
   preview: PreviewResult;
 }
 
 /**
- * Pipeline complet de conversion d'image : chargement (URL/data URL/base64),
- * décodage et redimensionnement sharp, conversion en cellules de perles, puis
- * rendu de l'aperçu PNG.
+ * Convertit un tampon d'image déjà téléchargé ou lu (upload, fichier local) :
+ * décodage et redimensionnement sharp, conversion en cellules de perles.
  */
-export async function convertImageToCells(input: ConvertImageInput): Promise<ConvertImageResult> {
-  const buffer = await loadImageSource(input.source);
+export async function convertImageBuffer(
+  buffer: Buffer,
+  input: ConvertImageOptions = {},
+): Promise<ConvertedImage> {
   const decoded = await decodeImageBuffer(buffer, {
     width: input.width,
     height: input.height,
@@ -608,13 +615,23 @@ export async function convertImageToCells(input: ConvertImageInput): Promise<Con
     dithering: input.dithering,
     trim: input.trim,
   });
-  const preview = await renderCellsPng(cells);
   return {
     cells,
     notes,
     sourceWidth: decoded.sourceWidth,
     sourceHeight: decoded.sourceHeight,
     sourceFormat: decoded.format,
-    preview,
   };
+}
+
+/**
+ * Pipeline complet de conversion d'image MCP : chargement (URL/data URL/base64),
+ * décodage et redimensionnement sharp, conversion en cellules de perles, puis
+ * rendu de l'aperçu PNG.
+ */
+export async function convertImageToCells(input: ConvertImageInput): Promise<ConvertImageResult> {
+  const buffer = await loadImageSource(input.source);
+  const converted = await convertImageBuffer(buffer, input);
+  const preview = await renderCellsPng(converted.cells);
+  return { ...converted, preview };
 }

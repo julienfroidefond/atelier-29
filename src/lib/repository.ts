@@ -120,7 +120,7 @@ export interface CreatePatternRecord {
 }
 
 /** Plafond de modèles (protège la base et le rendu des pages). */
-const DEFAULT_MAX_PATTERNS = 500;
+export const DEFAULT_MAX_PATTERNS = 500;
 
 export async function createPattern(input: CreatePatternRecord): Promise<Pattern> {
   return withProcessLock("patterns-create", async () => {

@@ -1,8 +1,9 @@
 import type { Metadata, Viewport } from "next";
-import type { ReactNode } from "react";
+import { Suspense, type ReactNode } from "react";
 import { DM_Sans, Fraunces, IBM_Plex_Mono } from "next/font/google";
 import Link from "next/link";
 import { JsonLd } from "@/components/JsonLd";
+import { PageTracker } from "@/components/PageTracker";
 import {
   DEFAULT_OG_ALT,
   OG_IMAGE_PATH,
@@ -109,6 +110,9 @@ export default function RootLayout({ children }: { children: ReactNode }) {
     >
       <body className="flex min-h-full flex-col">
         <JsonLd data={[websiteJsonLd(), organizationJsonLd()]} />
+        <Suspense fallback={null}>
+          <PageTracker />
+        </Suspense>
         <header className="no-print sticky top-0 z-40 border-b border-line/80 bg-paper/85 backdrop-blur-md">
           <div className="wrap flex h-16 items-center justify-between gap-2 sm:gap-4">
             <Link href="/" className="group flex shrink-0 items-center gap-2.5" aria-label="Atelier 29 — accueil">

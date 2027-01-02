@@ -72,6 +72,18 @@ const SCHEMA = [
      created_at TEXT NOT NULL
    )`,
   `CREATE INDEX IF NOT EXISTS idx_pattern_photos_comment ON pattern_photos (comment_id)`,
+  `CREATE TABLE IF NOT EXISTS analytics_events (
+     id INTEGER PRIMARY KEY AUTOINCREMENT,
+     kind TEXT NOT NULL DEFAULT 'page',
+     path TEXT NOT NULL,
+     pattern_slug TEXT,
+     visitor_id TEXT NOT NULL,
+     referrer TEXT NOT NULL DEFAULT '',
+     country TEXT NOT NULL DEFAULT '',
+     created_at TEXT NOT NULL
+   )`,
+  `CREATE INDEX IF NOT EXISTS idx_analytics_events_created_at ON analytics_events (created_at)`,
+  `CREATE INDEX IF NOT EXISTS idx_analytics_events_pattern ON analytics_events (pattern_slug, created_at)`,
 ];
 
 async function initialize(db: Client, config: DatabaseConfig): Promise<void> {

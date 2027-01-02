@@ -7,6 +7,7 @@ import { BeadGrid } from "@/components/BeadGrid";
 import { PixelArt } from "@/components/PixelArt";
 import { analyzeCells, getGridDimensions } from "@/lib/grid";
 import { contrastText, getBeadColor } from "@/lib/palette";
+import { BEAD_DIAMETER_MM, formatPhysicalSize } from "@/lib/pattern-size";
 import type { Pattern } from "@/lib/types";
 
 interface PatternViewerProps {
@@ -22,6 +23,7 @@ export function PatternViewer({ pattern }: PatternViewerProps) {
 
   const analysis = useMemo(() => analyzeCells(pattern.cells), [pattern.cells]);
   const { width, height } = useMemo(() => getGridDimensions(pattern.cells), [pattern.cells]);
+  const physicalSize = formatPhysicalSize(width, height);
 
   const downloadPng = () => {
     const scale = 28;
@@ -181,6 +183,16 @@ export function PatternViewer({ pattern }: PatternViewerProps) {
               <p className="font-display text-xl font-semibold leading-none">{width}×{height}</p>
               <p className="mt-1.5 font-mono text-[0.58rem] uppercase tracking-[0.1em] text-ink-faint">Grille</p>
             </div>
+          </div>
+
+          <div className="border-b border-line bg-paper/40 px-5 py-3.5 text-center">
+            <p className="font-mono text-[0.58rem] uppercase tracking-[0.1em] text-ink-faint">
+              Taille estimée de la pièce
+            </p>
+            <p className="mt-1.5 font-display text-xl font-semibold leading-none">≈ {physicalSize}</p>
+            <p className="mt-1 text-[0.68rem] text-ink-faint">
+              perles de {BEAD_DIAMETER_MM} mm de diamètre
+            </p>
           </div>
 
           <div className="p-5">

@@ -14,6 +14,7 @@ import {
   type ImageFit,
   type RgbaImage,
 } from "./image-conversion";
+import { canAnalyzePixelGrid, detectPixelGrid, resizeRgbaNearest } from "./pixel-grid";
 import { ConcurrencyLimiter, envPositiveInt } from "./security";
 import { MAX_GRID_CELLS, MAX_GRID_HEIGHT, MAX_GRID_WIDTH, type Cells } from "./types";
 
@@ -444,6 +445,7 @@ export interface DecodedImage {
   sourceWidth: number;
   sourceHeight: number;
   format: string;
+  notes: string[];
 }
 
 function assertDimension(value: number | undefined, name: string, max: number, fallback?: number): number {
@@ -513,6 +515,39 @@ export async function decodeImageBuffer(
       );
     }
 
+    const notes: string[] = [];
+    // Un pixel art photographié ou capturé garde son quadrillage : on
+    // échantillonne le centre des cases puis on rééchantillonne sans
+    // interpolation, sinon un resize classique mélange les lignes de grille
+    // et les pixels voisins (halo gris, teintes intermédiaires).
+    if (canAnalyzePixelGrid(sourceWidth, sourceHeight)) {
+      const raw = await sharp(buffer, { limitInputPixels: MAX_INPUT_PIXELS, failOn: "error" })
+        .rotate()
+        .ensureAlpha()
+        .raw()
+        .toBuffer({ resolveWithObject: true });
+      if (raw.info.channels === 4) {
+        const sourceImage: RgbaImage = {
+          width: raw.info.width,
+          height: raw.info.height,
+          data: new Uint8Array(raw.data.buffer, raw.data.byteOffset, raw.data.byteLength),
+        };
+        const grid = detectPixelGrid(sourceImage);
+        if (grid) {
+          notes.push(
+            `Grille pixel art détectée (${grid.columns} × ${grid.rows}) : une couleur par case, sans les lignes de quadrillage.`,
+          );
+          return {
+            image: resizeRgbaNearest(grid.image, requestedWidth, targetHeight, fit),
+            sourceWidth,
+            sourceHeight,
+            format,
+            notes,
+          };
+        }
+      }
+    }
+
     const { data, info } = await pipeline
       .rotate()
       .resize(requestedWidth, targetHeight, {
@@ -536,6 +571,7 @@ export async function decodeImageBuffer(
       sourceWidth,
       sourceHeight,
       format,
+      notes,
     };
   } catch (error) {
     if (error instanceof ImageProcessingError) throw error;
@@ -625,7 +661,7 @@ export async function convertImageBuffer(
     });
     return {
       cells,
-      notes,
+      notes: [...decoded.notes, ...notes],
       sourceWidth: decoded.sourceWidth,
       sourceHeight: decoded.sourceHeight,
       sourceFormat: decoded.format,

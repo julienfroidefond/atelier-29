@@ -46,7 +46,7 @@ Limites de protection : corps JSON REST plafonné à 2 Mo, corps MCP à 16 Mo, f
 ## Fonctionnalités
 
 - **Galerie** (`/`) : recherche plein texte, filtre par tags, cartes avec aperçu, dimensions et compteurs de perles/couleurs.
-- **Fiche modèle** (`/modeles/[slug]`) : onglets « Aperçu » et « Grille de pose », légende et comptage des perles, impression A4 (ajustée à une seule page), export PNG et section « Vos réalisations » pour commenter et partager jusqu'à 4 photos de modèles terminés.
+- **Fiche modèle** (`/modeles/[slug]`) : onglets « Aperçu » et « Grille de pose », légende et comptage des perles, taille estimée de la pièce finie (perles de 5 mm), impression A4 (ajustée à une seule page), export PNG et section « Vos réalisations » pour commenter et partager jusqu'à 4 photos de modèles terminés.
 - **Éditeur** (`/atelier`, `/atelier/[slug]`) : crayon, gomme, pot de peinture, pipette, redimensionnement des colonnes et des lignes (avec annuler/rétablir), annuler/rétablir, palette de 40 perles, import d'une image convertie en grille (aperçu, réglages et application annulable), fiche (nom, description, tags) et publication immédiate.
 - **Page MCP** (`/mcp`) : aide et exemples de configuration prêts à copier.
 - **Conversion d'image** : l'éditeur propose « Importer une image » (envoi à `/api/convert-image`, aperçu PNG et réglages, puis chargement de la grille dans l'éditeur) ; un agent peut aussi transformer une image (URL, data URL ou base64) en grille de perles via MCP, inspecter un aperçu PNG et publier le modèle.

@@ -1,6 +1,7 @@
 import { BeadGrid } from "@/components/BeadGrid";
 import { analyzeCells, getGridDimensions } from "@/lib/grid";
 import { contrastText } from "@/lib/palette";
+import { BEAD_DIAMETER_MM, formatPhysicalSize } from "@/lib/pattern-size";
 import type { Pattern } from "@/lib/types";
 
 interface PrintSheetProps {
@@ -13,12 +14,13 @@ interface PrintSheetProps {
 export function PrintSheet({ pattern }: PrintSheetProps) {
   const analysis = analyzeCells(pattern.cells);
   const { width, height } = getGridDimensions(pattern.cells);
+  const physicalSize = formatPhysicalSize(width, height);
 
   // A4 utile : 190 × 277 mm (marges de 10 mm). La grille est dimensionnée
   // pour tenir sur une seule page avec l'en-tête, la légende et le pied.
   const legendRows = Math.ceil(analysis.usage.length / 4);
   const descriptionLines = pattern.description ? Math.ceil(pattern.description.length / 70) : 0;
-  const headerMm = 17 + descriptionLines * 4;
+  const headerMm = 21 + descriptionLines * 4;
   const legendMm = 16 + legendRows * 5.5;
   const gridBudgetMm = Math.max(100, Math.min(165, 277 - headerMm - legendMm - 12));
   const maxGridWidthMm = Math.min(
@@ -55,6 +57,8 @@ export function PrintSheet({ pattern }: PrintSheetProps) {
           <p>{analysis.beads} perles</p>
           <p>{analysis.colors} teintes</p>
           <p>Grille {width} × {height}</p>
+          <p>Taille estimée {physicalSize}</p>
+          <p>perles de {BEAD_DIAMETER_MM} mm</p>
         </div>
       </header>
 

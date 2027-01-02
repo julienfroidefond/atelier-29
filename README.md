@@ -26,6 +26,7 @@ Copier `.env.example` en `.env.local` si besoin. En production, `MCP_AUTH_TOKEN`
 
 | Variable | Rôle |
 | --- | --- |
+| `NEXT_PUBLIC_SITE_URL` | URL publique de référence (défaut : `https://atelier29.julienfroidefond.com`) utilisée pour les canonical, `sitemap.xml`, `robots.txt`, Open Graph/Twitter et le JSON-LD. À définir au build. |
 | `ATELIER29_DB_PATH` | Chemin du fichier SQLite local (défaut : `data/atelier29.db`, `:memory:` accepté pour les tests). |
 | `ATELIER29_UPLOAD_DIR` | Dossier de stockage des photos de réalisations (défaut : `uploads` à côté de la base SQLite). |
 | `TURSO_DATABASE_URL` | URL libSQL/Turso distante ; prioritaire sur le fichier local. |

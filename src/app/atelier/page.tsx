@@ -2,12 +2,15 @@ import type { Metadata } from "next";
 import Link from "next/link";
 import { ArrowLeft } from "lucide-react";
 import { Editor } from "@/components/Editor";
+import { pageMetadata } from "@/lib/seo";
 
-export const metadata: Metadata = {
+export const metadata: Metadata = pageMetadata({
   title: "Composer un modèle",
   description:
     "Dessinez un modèle de perles à repasser sur la grille de l'atelier, de dimensions libres : crayon, gomme, pot de peinture et pipette, puis publication dans la galerie.",
-};
+  path: "/atelier",
+  keywords: ["éditeur de perles à repasser", "créer un modèle pixel art", "grille perles à repasser"],
+});
 
 export default function AtelierPage() {
   return (

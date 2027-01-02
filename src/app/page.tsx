@@ -1,14 +1,35 @@
 import { Suspense } from "react";
+import type { Metadata } from "next";
 import Link from "next/link";
 import { connection } from "next/server";
 import { ArrowRight, ArrowUpRight, LayoutGrid, PencilRuler, Plug, Printer } from "lucide-react";
+import { JsonLd } from "@/components/JsonLd";
 import { PatternGallery } from "@/components/PatternGallery";
 import { PixelArt } from "@/components/PixelArt";
 import { listPatternCards, type PatternCardData } from "@/lib/repository";
+import {
+  SITE_DESCRIPTION,
+  SITE_TITLE,
+  collectionPageJsonLd,
+  pageMetadata,
+} from "@/lib/seo";
+
+export const metadata: Metadata = pageMetadata({
+  // Le template de titre du layout ne s'applique pas à la page du même segment : on met le suffixe ici.
+  title: "Modèles de perles à repasser en pixel art · Atelier 29",
+  description: SITE_DESCRIPTION,
+  path: "/",
+  socialTitle: SITE_TITLE,
+});
 
 async function getCards(): Promise<PatternCardData[]> {
   await connection();
   return listPatternCards();
+}
+
+async function GalleryJsonLd() {
+  const patterns = await getCards();
+  return <JsonLd data={collectionPageJsonLd(patterns)} />;
 }
 
 async function HeroShowcase() {
@@ -122,6 +143,9 @@ const STEPS = [
 export default function HomePage() {
   return (
     <>
+      <Suspense fallback={null}>
+        <GalleryJsonLd />
+      </Suspense>
       {/* ------------------------------------------------------------------ */}
       {/*  Héros                                                             */}
       {/* ------------------------------------------------------------------ */}

@@ -509,9 +509,9 @@ export function Editor({ initialPattern = null }: EditorProps) {
                   return (
                     <div
                       key={`${x}-${y}`}
-                      className="aspect-square"
+                      className={`aspect-square${color ? "" : " editor-cell-empty"}`}
                       style={{
-                        backgroundColor: color ? color.hex : "#f8f3e8",
+                        backgroundColor: color?.hex,
                         boxShadow: "inset -0.5px -0.5px 0 rgba(183, 169, 143, 0.5)",
                       }}
                     />

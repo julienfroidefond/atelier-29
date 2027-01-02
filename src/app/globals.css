@@ -324,6 +324,18 @@
     touch-action: none;
     cursor: crosshair;
   }
+
+  /* Cases vides : hachures discrètes pour les distinguer des perles blanches. */
+  .editor-cell-empty {
+    background-color: #e8dfcf;
+    background-image: repeating-linear-gradient(
+      135deg,
+      rgba(160, 146, 122, 0.38) 0,
+      rgba(160, 146, 122, 0.38) 1px,
+      transparent 1px,
+      transparent 5px
+    );
+  }
 }
 
 /* -------------------------------------------------------------------------- */

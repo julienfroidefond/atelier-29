@@ -1,6 +1,14 @@
 import { ImageProcessingError } from "./errors";
 import { getGridDimensions, isEmptyCells } from "./grid";
-import { BEAD_PALETTE, getBeadColor, getBeadLab, labDistance, rgbToLab, type Lab } from "./palette";
+import {
+  BEAD_PALETTE,
+  getBeadColor,
+  getBeadLab,
+  labDistance,
+  perceptualLabDistance,
+  rgbToLab,
+  type Lab,
+} from "./palette";
 import { MAX_GRID_CELLS, MAX_GRID_HEIGHT, MAX_GRID_WIDTH, type Cells } from "./types";
 
 /** En dessous de ce canal alpha, un pixel est considéré comme transparent (case vide). */
@@ -78,7 +86,7 @@ function nearestEntry(target: Lab, entries: readonly PaletteEntry[]): PaletteEnt
   let best = entries[0];
   let bestDistance = Number.POSITIVE_INFINITY;
   for (const entry of entries) {
-    const distance = labDistance(target, entry.lab);
+    const distance = perceptualLabDistance(target, entry.lab);
     if (distance < bestDistance) {
       best = entry;
       bestDistance = distance;

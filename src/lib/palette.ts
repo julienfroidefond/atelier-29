@@ -107,6 +107,68 @@ export function labDistance(a: Lab, b: Lab): number {
   return Math.hypot(a[0] - b[0], a[1] - b[1], a[2] - b[2]);
 }
 
+/**
+ * Distance perceptuelle CIEDE2000 : plus fidèle que CIE76 pour départager des
+ * teintes proches (un brun très sombre reste brun plutôt que noir, un rouge
+ * sombre ne bascule plus au moindre bruit JPEG).
+ */
+export function perceptualLabDistance(a: Lab, b: Lab): number {
+  const [l1, a1, b1] = a;
+  const [l2, a2, b2] = b;
+  const rad = Math.PI / 180;
+  const deg = 180 / Math.PI;
+
+  const c1 = Math.hypot(a1, b1);
+  const c2 = Math.hypot(a2, b2);
+  const cBar = (c1 + c2) / 2;
+  const cBar7 = cBar ** 7;
+  const g = 0.5 * (1 - Math.sqrt(cBar7 / (cBar7 + 25 ** 7)));
+  const a1p = (1 + g) * a1;
+  const a2p = (1 + g) * a2;
+  const c1p = Math.hypot(a1p, b1);
+  const c2p = Math.hypot(a2p, b2);
+  const h1p = (Math.atan2(b1, a1p) * deg + 360) % 360;
+  const h2p = (Math.atan2(b2, a2p) * deg + 360) % 360;
+
+  const dLp = l2 - l1;
+  const dCp = c2p - c1p;
+  let dhp = 0;
+  if (c1p * c2p !== 0) {
+    const diff = h2p - h1p;
+    if (Math.abs(diff) <= 180) dhp = diff;
+    else if (diff > 180) dhp = diff - 360;
+    else dhp = diff + 360;
+  }
+  const dHp = 2 * Math.sqrt(c1p * c2p) * Math.sin((dhp / 2) * rad);
+
+  const lBar = (l1 + l2) / 2;
+  const cBarP = (c1p + c2p) / 2;
+  let hBarP = h1p + h2p;
+  if (c1p * c2p !== 0) {
+    if (Math.abs(h1p - h2p) <= 180) hBarP = (h1p + h2p) / 2;
+    else if (h1p + h2p < 360) hBarP = (h1p + h2p + 360) / 2;
+    else hBarP = (h1p + h2p - 360) / 2;
+  }
+  const t =
+    1 -
+    0.17 * Math.cos((hBarP - 30) * rad) +
+    0.24 * Math.cos(2 * hBarP * rad) +
+    0.32 * Math.cos((3 * hBarP + 6) * rad) -
+    0.2 * Math.cos((4 * hBarP - 63) * rad);
+  const dTheta = 30 * Math.exp(-(((hBarP - 275) / 25) ** 2));
+  const cBarP7 = cBarP ** 7;
+  const rc = 2 * Math.sqrt(cBarP7 / (cBarP7 + 25 ** 7));
+  const sl = 1 + (0.015 * (lBar - 50) ** 2) / Math.sqrt(20 + (lBar - 50) ** 2);
+  const sc = 1 + 0.045 * cBarP;
+  const sh = 1 + 0.015 * cBarP * t;
+  const rt = -Math.sin(2 * dTheta * rad) * rc;
+
+  const termL = dLp / sl;
+  const termC = dCp / sc;
+  const termH = dHp / sh;
+  return Math.sqrt(termL ** 2 + termC ** 2 + termH ** 2 + rt * termC * termH);
+}
+
 const BEAD_LABS = new Map<string, Lab>();
 for (const color of BEAD_PALETTE) {
   BEAD_LABS.set(color.code, rgbToLab(hexToRgb(color.hex)));
@@ -121,13 +183,13 @@ export interface NearestColor {
   color: BeadColor;
   /** true quand le hex demandé est exactement une teinte de la palette */
   exact: boolean;
-  /** Distance perceptuelle (CIE76) entre la demande et la teinte retenue */
+  /** Distance perceptuelle (CIEDE2000) entre la demande et la teinte retenue */
   distance: number;
 }
 
 /**
  * Rapproche une couleur Lab de la teinte de perle la plus proche (distance
- * CIE76), éventuellement restreinte à une sous-palette de codes.
+ * perceptuelle CIEDE2000), éventuellement restreinte à une sous-palette de codes.
  */
 export function nearestBeadFromLab(target: Lab, codes?: readonly string[]): NearestColor | null {
   const candidates = codes ? codes.map((code) => BY_CODE.get(code)).filter((color): color is BeadColor => Boolean(color)) : BEAD_PALETTE;
@@ -138,7 +200,7 @@ export function nearestBeadFromLab(target: Lab, codes?: readonly string[]): Near
   for (const color of candidates) {
     const lab = BEAD_LABS.get(color.code);
     if (!lab) continue;
-    const distance = labDistance(target, lab);
+    const distance = perceptualLabDistance(target, lab);
     if (distance < bestDistance) {
       best = color;
       bestDistance = distance;

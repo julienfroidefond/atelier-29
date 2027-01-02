@@ -18,6 +18,7 @@ import {
   Undo2,
 } from "lucide-react";
 import { ImageImportDialog, type ImportedGridSummary } from "@/components/ImageImportDialog";
+import { resolveEditorShortcut, type EditorTool } from "@/lib/editor-shortcuts";
 import { analyzeCells, cloneCells, createEmptyCells, getGridDimensions, resizeCells } from "@/lib/grid";
 import { BEAD_PALETTE, contrastText, getBeadColor } from "@/lib/palette";
 import { MAX_GRID_HEIGHT, MAX_GRID_WIDTH, type Cells, type Pattern } from "@/lib/types";
@@ -26,13 +27,11 @@ interface EditorProps {
   initialPattern?: Pattern | null;
 }
 
-type Tool = "pencil" | "eraser" | "bucket" | "picker";
-
-const TOOLS: { id: Tool; label: string; icon: typeof Pencil; hint: string }[] = [
-  { id: "pencil", label: "Crayon", icon: Pencil, hint: "Poser la perle sélectionnée" },
-  { id: "eraser", label: "Gomme", icon: Eraser, hint: "Vider les cases" },
-  { id: "bucket", label: "Pot", icon: PaintBucket, hint: "Remplir une zone de même couleur" },
-  { id: "picker", label: "Pipette", icon: Pipette, hint: "Reprendre la couleur d'une case" },
+const TOOLS: { id: EditorTool; label: string; icon: typeof Pencil; hint: string; key: string }[] = [
+  { id: "pencil", label: "Crayon", icon: Pencil, hint: "Poser la perle sélectionnée", key: "B" },
+  { id: "eraser", label: "Gomme", icon: Eraser, hint: "Vider les cases", key: "E" },
+  { id: "bucket", label: "Pot", icon: PaintBucket, hint: "Remplir une zone de même couleur", key: "G" },
+  { id: "picker", label: "Pipette", icon: Pipette, hint: "Reprendre la couleur d'une case", key: "I" },
 ];
 
 const MAX_HISTORY = 60;
@@ -87,7 +86,7 @@ export function Editor({ initialPattern = null }: EditorProps) {
   const [past, setPast] = useState<Cells[]>([]);
   const [future, setFuture] = useState<Cells[]>([]);
 
-  const [tool, setTool] = useState<Tool>("pencil");
+  const [tool, setTool] = useState<EditorTool>("pencil");
   const [selectedCode, setSelectedCode] = useState("10");
 
   const [saving, setSaving] = useState(false);
@@ -97,6 +96,7 @@ export function Editor({ initialPattern = null }: EditorProps) {
   const [savedMessage, setSavedMessage] = useState<string | null>(null);
   const [importOpen, setImportOpen] = useState(false);
 
+  const formRef = useRef<HTMLFormElement>(null);
   const gridRef = useRef<HTMLDivElement>(null);
   const strokeRef = useRef<StrokeState | null>(null);
 
@@ -222,6 +222,28 @@ export function Editor({ initialPattern = null }: EditorProps) {
     syncSizeInputs(snapshot);
     setSavedMessage(null);
   };
+
+  const shortcutsRef = useRef({ importOpen, undo, redo });
+  useEffect(() => {
+    shortcutsRef.current = { importOpen, undo, redo };
+  });
+
+  useEffect(() => {
+    const handleKeyDown = (event: KeyboardEvent) => {
+      const { importOpen, undo, redo } = shortcutsRef.current;
+      if (importOpen) return;
+      const shortcut = resolveEditorShortcut(event);
+      if (!shortcut) return;
+      event.preventDefault();
+      if (shortcut.type === "undo") undo();
+      else if (shortcut.type === "redo") redo();
+      else if (shortcut.type === "save") {
+        if (!event.repeat) formRef.current?.requestSubmit();
+      } else setTool(shortcut.tool);
+    };
+    window.addEventListener("keydown", handleKeyDown);
+    return () => window.removeEventListener("keydown", handleKeyDown);
+  }, []);
 
   const clearGrid = () => {
     if (analysis.beads === 0) return;
@@ -349,7 +371,7 @@ export function Editor({ initialPattern = null }: EditorProps) {
   };
 
   return (
-    <form onSubmit={handleSave} noValidate>
+    <form ref={formRef} onSubmit={handleSave} noValidate>
       <div className="grid items-start gap-6 lg:grid-cols-[minmax(0,1fr)_360px]">
         {/* ---------------------------------------------------------------- */}
         {/*  Plan de travail                                                  */}
@@ -365,7 +387,8 @@ export function Editor({ initialPattern = null }: EditorProps) {
                     <button
                       key={item.id}
                       type="button"
-                      title={item.hint}
+                      title={`${item.hint} (${item.key})`}
+                      aria-keyshortcuts={item.key}
                       aria-pressed={active}
                       onClick={() => setTool(item.id)}
                       className={`inline-flex items-center gap-1.5 rounded-lg border px-2.5 py-2 font-mono text-[0.66rem] uppercase tracking-[0.06em] transition-colors ${
@@ -385,8 +408,9 @@ export function Editor({ initialPattern = null }: EditorProps) {
                   type="button"
                   onClick={undo}
                   disabled={past.length === 0}
-                  title="Annuler (dernière action)"
-                  aria-label="Annuler"
+                  title="Annuler (Ctrl+Z)"
+                  aria-label="Annuler (Ctrl+Z)"
+                  aria-keyshortcuts="Control+Z Meta+Z"
                   className="btn btn-ghost btn-icon btn-sm"
                 >
                   <Undo2 aria-hidden className="h-4 w-4" />
@@ -395,8 +419,9 @@ export function Editor({ initialPattern = null }: EditorProps) {
                   type="button"
                   onClick={redo}
                   disabled={future.length === 0}
-                  title="Rétablir"
-                  aria-label="Rétablir"
+                  title="Rétablir (Ctrl+Y ou Ctrl+Maj+Z)"
+                  aria-label="Rétablir (Ctrl+Y ou Ctrl+Maj+Z)"
+                  aria-keyshortcuts="Control+Y Control+Shift+Z Meta+Shift+Z"
                   className="btn btn-ghost btn-icon btn-sm"
                 >
                   <Redo2 aria-hidden className="h-4 w-4" />
@@ -493,7 +518,10 @@ export function Editor({ initialPattern = null }: EditorProps) {
                 tool === "picker" ? "cursor-copy" : ""
               }`}
               style={{
+                // Colonnes et lignes explicites en 1fr : les cases remplissent
+                // exactement la grille, sans fine ligne claire entre deux rangées.
                 gridTemplateColumns: `repeat(${Math.max(1, width)}, minmax(0, 1fr))`,
+                gridTemplateRows: `repeat(${Math.max(1, height)}, minmax(0, 1fr))`,
                 aspectRatio: `${Math.max(1, width)} / ${Math.max(1, height)}`,
               }}
               onPointerDown={handlePointerDown}
@@ -509,7 +537,7 @@ export function Editor({ initialPattern = null }: EditorProps) {
                   return (
                     <div
                       key={`${x}-${y}`}
-                      className={`aspect-square${color ? "" : " editor-cell-empty"}`}
+                      className={`min-h-0 min-w-0${color ? "" : " editor-cell-empty"}`}
                       style={{
                         backgroundColor: color?.hex,
                         boxShadow: "inset -0.5px -0.5px 0 rgba(183, 169, 143, 0.5)",
@@ -524,7 +552,7 @@ export function Editor({ initialPattern = null }: EditorProps) {
               <span>
                 {width} × {height} · {analysis.beads} perles · {analysis.colors} {analysis.colors > 1 ? "teintes" : "teinte"}
               </span>
-              <span className="text-ink-faint">Cliquez ou glissez pour dessiner</span>
+              <span className="text-ink-faint">Cliquez ou glissez pour dessiner · Ctrl+Z annuler · Ctrl+Y rétablir</span>
             </div>
           </div>
 
@@ -680,7 +708,13 @@ export function Editor({ initialPattern = null }: EditorProps) {
             ) : null}
 
             <div className="mt-5 flex flex-col gap-2.5">
-              <button type="submit" disabled={saving} className="btn btn-accent w-full">
+              <button
+                type="submit"
+                disabled={saving}
+                title="Enregistrer (Ctrl+S)"
+                aria-keyshortcuts="Control+S Meta+S"
+                className="btn btn-accent w-full"
+              >
                 <Save aria-hidden className="h-3.5 w-3.5" />
                 {saving
                   ? "Enregistrement…"

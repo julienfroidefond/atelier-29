@@ -22,7 +22,7 @@ npm start
 
 ## Configuration
 
-Copier `.env.example` en `.env.local` si besoin. Toutes les variables sont optionnelles.
+Copier `.env.example` en `.env.local` si besoin. En production, `MCP_AUTH_TOKEN` est obligatoire pour activer l'endpoint MCP ; les autres variables sont optionnelles et ont des valeurs par défaut sûres.
 
 | Variable | Rôle |
 | --- | --- |
@@ -30,7 +30,17 @@ Copier `.env.example` en `.env.local` si besoin. Toutes les variables sont optio
 | `ATELIER29_UPLOAD_DIR` | Dossier de stockage des photos de réalisations (défaut : `uploads` à côté de la base SQLite). |
 | `TURSO_DATABASE_URL` | URL libSQL/Turso distante ; prioritaire sur le fichier local. |
 | `TURSO_AUTH_TOKEN` | Jeton d'authentification Turso. |
-| `MCP_AUTH_TOKEN` | Si défini, protège `POST /api/mcp` par `Authorization: Bearer <jeton>`. |
+| `MCP_AUTH_TOKEN` | Obligatoire en production : protège `POST /api/mcp` par `Authorization: Bearer <jeton>` ; sans jeton, l'endpoint répond `503` (fail-closed). En développement, l'accès reste ouvert si la variable est vide. |
+| `ATELIER29_MAX_PATTERNS` | Nombre maximal de modèles (défaut `500`, erreur `507` au-delà). |
+| `ATELIER29_MAX_COMMENTS` | Nombre maximal de commentaires enregistrés (défaut `10000`, erreur `507`). |
+| `ATELIER29_MAX_PHOTOS` | Nombre maximal de photos stockées (défaut `5000`, erreur `507`). |
+| `ATELIER29_MAX_UPLOAD_BYTES` | Taille totale maximale des photos stockées en octets (défaut `268435456`, soit 256 Mo, erreur `507`). |
+| `ATELIER29_IMAGE_CONCURRENCY` | Conversions `sharp` simultanées (défaut `1`, erreur `429` au-delà). |
+| `ATELIER29_MAX_UPLOAD_REQUESTS` | Requêtes lourdes simultanées (`convert-image`, commentaires photo, défaut `2`, erreur `429`). |
+| `ATELIER29_MAX_MCP_REQUESTS` | Requêtes MCP simultanées (défaut `3`, erreur `429`). |
+| `ATELIER29_MAX_MUTATION_REQUESTS` | Mutations REST simultanées (défaut `4`, erreur `429`). |
+
+Limites de protection : corps JSON REST plafonné à 2 Mo, corps MCP à 16 Mo, formulaire de conversion à 11 Mo, formulaire de commentaire à 33 Mo (lecture streamée, y compris en `Transfer-Encoding: chunked`, avec délai maximal de 30 s). Limitation de débit en mémoire par IP et globale par route (`429` + `Retry-After`) : 30 req/min par IP pour la conversion d'image, 20 req/10 min par IP pour l'envoi de commentaires, 60 req/min par IP pour les mutations de modèles, 120 req/min par IP pour MCP. En-têtes de sécurité globaux (CSP, `X-Frame-Options: DENY`, `nosniff`, HSTS en production, `Permissions-Policy`) et photos servies en bac à sable CSP.
 
 ## Fonctionnalités
 
@@ -65,13 +75,13 @@ Huit outils : `list_palette`, `list_patterns`, `get_pattern`, `create_pattern`, 
 
 Paramètres : `source` (obligatoire), `width` (défaut 48, 1 à 256), `height` (optionnelle ; déduite du ratio de l'image si omise), `fit` (`contain` par défaut, `cover`, `fill`), `background` (`keep` par défaut, `auto`, `#RRGGBB`), `backgroundTolerance` (0 à 50, défaut 12), `maxColors` (1 à 40, défaut 16), `dithering` (défaut `false`), `trim` (défaut `true`).
 
-`preview_pattern` génère le même type d'aperçu PNG pour un modèle existant (`slug`), une grille proposée (`cells`) ou une grille au format symboles (`rows` + `legend`), avec une échelle optionnelle (`scale`, 1 à 32).
+`preview_pattern` génère le même type d'aperçu PNG pour un modèle existant (`slug`), une grille proposée (`cells`) ou une grille au format symboles (`rows` + `legend`), avec une échelle optionnelle (`scale`, 1 à 32, plafonnée pour que l'aperçu ne dépasse jamais 1024 px de côté).
 
 Limite importante : les pièces jointes d'une conversation agent ne sont pas transmises automatiquement au serveur MCP. L'agent doit lire l'image et fournir son URL, sa data URL ou son base64 dans `source` (par exemple en encodant un fichier local).
 
 ### HTTP Streamable (sans état)
 
-Endpoint : `POST /api/mcp` (JSON-RPC, en-têtes `Content-Type: application/json` et `Accept: application/json, text/event-stream`). Si `MCP_AUTH_TOKEN` est défini, ajouter `Authorization: Bearer <jeton>`.
+Endpoint : `POST /api/mcp` (JSON-RPC, en-têtes `Content-Type: application/json` et `Accept: application/json, text/event-stream`). En production, `MCP_AUTH_TOKEN` est obligatoire — sans lui, le serveur répond `503` — et chaque requête doit porter `Authorization: Bearer <jeton>` (`401` sinon, comparaison à temps constant).
 
 Configuration client (Claude Desktop, Cursor, Codex…) :
 
@@ -80,7 +90,8 @@ Configuration client (Claude Desktop, Cursor, Codex…) :
   "mcpServers": {
     "atelier-29": {
       "type": "http",
-      "url": "http://localhost:3000/api/mcp"
+      "url": "http://localhost:3000/api/mcp",
+      "headers": { "Authorization": "Bearer VOTRE_JETON" }
     }
   }
 }
@@ -173,7 +184,7 @@ npm test
 npm run build
 ```
 
-Les tests Vitest couvrent la grille (compilation, analyse, conversions), la validation, le dépôt, les commentaires/photos (base SQLite et dossier d'uploads temporaires), la conversion d'image (détourage, quantification, dithering, aperçu PNG, garde SSRF, pipeline `sharp`, route `/api/convert-image`) et les outils MCP via un transport en mémoire, dans `src/lib/__tests__/`.
+Les tests Vitest couvrent la grille (compilation, analyse, conversions), la validation, le dépôt, les commentaires/photos (base SQLite et dossier d'uploads temporaires), la conversion d'image (détourage, quantification, dithering, aperçu PNG, garde SSRF, pipeline `sharp`, route `/api/convert-image`), les outils MCP via un transport en mémoire et les garde-fous de sécurité (limites de corps, rate limiting, auth MCP fail-closed, quotas, plafond d'aperçu), dans `src/lib/__tests__/`.
 
 ## Docker
 
@@ -196,7 +207,7 @@ Un push sur `main` déclenche `.github/workflows/deploy.yml` :
 4. le runner self-hosted du Mac mini récupère la nouvelle image ;
 5. le service `atelier-29` est redéployé via le stack Docker de production (`/Users/julienfroidefond/Sites/docker-stack`), puis Sablier est redémarré.
 
-Le déploiement nécessite les secrets GitHub `DOCKERHUB_USERNAME` et `DOCKERHUB_TOKEN`, ainsi qu'un runner self-hosted sur le Mac mini avec le label `mac-mini`. Les données persistantes (base SQLite et dossier `uploads`) vivent dans un volume de l'hôte, jamais uniquement dans le conteneur.
+Le déploiement nécessite les secrets GitHub `DOCKERHUB_USERNAME` et `DOCKERHUB_TOKEN`, ainsi qu'un runner self-hosted sur le Mac mini avec le label `mac-mini`. Les données persistantes (base SQLite et dossier `uploads`) vivent dans un volume de l'hôte, jamais uniquement dans le conteneur. Le service de production doit recevoir `MCP_AUTH_TOKEN` dans son environnement (défini dans le stack Docker) ; les actions GitHub sont épinglées par SHA de commit.
 
 L'instance de production est disponible à l'adresse [atelier29.julienfroidefond.com](https://atelier29.julienfroidefond.com) et l'endpoint MCP à `https://atelier29.julienfroidefond.com/api/mcp`.
 

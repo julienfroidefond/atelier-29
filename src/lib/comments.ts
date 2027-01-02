@@ -4,12 +4,18 @@ import path from "node:path";
 import { getDb } from "./db";
 import { AppError, PatternNotFoundError } from "./errors";
 import { getPatternBySlug } from "./repository";
+import { envPositiveInt, withProcessLock } from "./security";
 
 export const MAX_COMMENT_AUTHOR_LENGTH = 50;
 export const MAX_COMMENT_MESSAGE_LENGTH = 1000;
 export const MAX_COMMENT_PHOTOS = 4;
 export const MAX_PHOTO_BYTES = 8 * 1024 * 1024;
 export const MAX_TOTAL_PHOTOS_BYTES = 32 * 1024 * 1024;
+
+/** Quotas de stockage de l'hébergement (base + volume uploads), ajustables par env. */
+const DEFAULT_MAX_COMMENTS = 10_000;
+const DEFAULT_MAX_PHOTOS = 5_000;
+const DEFAULT_MAX_UPLOAD_BYTES = 256 * 1024 * 1024;
 
 export interface PatternPhoto {
   id: number;
@@ -164,6 +170,33 @@ export async function listPatternComments(slug: string): Promise<PatternComment[
   );
 }
 
+async function enforceStorageQuota(
+  db: Awaited<ReturnType<typeof getDb>>,
+  newPhotos: number,
+  newPhotoBytes: number,
+): Promise<void> {
+  const maxComments = envPositiveInt("ATELIER29_MAX_COMMENTS", DEFAULT_MAX_COMMENTS);
+  const maxPhotos = envPositiveInt("ATELIER29_MAX_PHOTOS", DEFAULT_MAX_PHOTOS);
+  const maxUploadBytes = envPositiveInt("ATELIER29_MAX_UPLOAD_BYTES", DEFAULT_MAX_UPLOAD_BYTES);
+
+  const commentsResult = await db.execute("SELECT COUNT(*) AS total FROM pattern_comments");
+  if (Number(commentsResult.rows[0]?.total ?? 0) >= maxComments) {
+    throw new AppError("La limite de commentaires enregistrés est atteinte. Réessayez plus tard.", 507);
+  }
+
+  const photosResult = await db.execute(
+    "SELECT COUNT(*) AS total, COALESCE(SUM(size), 0) AS bytes FROM pattern_photos",
+  );
+  const photosTotal = Number(photosResult.rows[0]?.total ?? 0);
+  const photoBytes = Number(photosResult.rows[0]?.bytes ?? 0);
+  if (photosTotal + newPhotos > maxPhotos) {
+    throw new AppError("La limite de photos enregistrées est atteinte. Réessayez plus tard.", 507);
+  }
+  if (photoBytes + newPhotoBytes > maxUploadBytes) {
+    throw new AppError("L'espace de stockage des photos est saturé. Réessayez plus tard.", 507);
+  }
+}
+
 export async function createPatternComment(
   slug: string,
   input: CreateCommentInput,
@@ -207,65 +240,69 @@ export async function createPatternComment(
     return { filename, mimeType: type.mimeType, size, data: photo.data };
   });
 
-  const uploadDir = resolveUploadDir();
-  const writtenFiles: string[] = [];
-  let commentId: number | null = null;
+  return withProcessLock("comments-storage", async () => {
+    const uploadDir = resolveUploadDir();
+    const writtenFiles: string[] = [];
+    let commentId: number | null = null;
 
-  try {
-    if (preparedPhotos.length > 0) {
-      await fs.mkdir(uploadDir, { recursive: true });
+    try {
+      const db = await getDb();
+      await enforceStorageQuota(db, preparedPhotos.length, totalBytes);
+
+      if (preparedPhotos.length > 0) {
+        await fs.mkdir(uploadDir, { recursive: true });
+        for (const photo of preparedPhotos) {
+          await fs.writeFile(path.join(/*turbopackIgnore: true*/ uploadDir, photo.filename), photo.data, {
+            flag: "wx",
+          });
+          writtenFiles.push(photo.filename);
+        }
+      }
+
+      const now = new Date().toISOString();
+      const commentResult = await db.execute({
+        sql: `INSERT INTO pattern_comments (pattern_slug, author, message, created_at)
+              VALUES (?, ?, ?, ?)`,
+        args: [slug, author, message, now],
+      });
+      commentId = Number(commentResult.lastInsertRowid);
+
+      const storedPhotos: PatternPhoto[] = [];
       for (const photo of preparedPhotos) {
-        await fs.writeFile(path.join(/*turbopackIgnore: true*/ uploadDir, photo.filename), photo.data, {
-          flag: "wx",
+        const photoResult = await db.execute({
+          sql: `INSERT INTO pattern_photos (comment_id, filename, mime_type, size, created_at)
+                VALUES (?, ?, ?, ?, ?)`,
+          args: [commentId, photo.filename, photo.mimeType, photo.size, now],
         });
-        writtenFiles.push(photo.filename);
+        storedPhotos.push({
+          id: Number(photoResult.lastInsertRowid),
+          url: `/api/photos/${Number(photoResult.lastInsertRowid)}`,
+          mimeType: photo.mimeType,
+          size: photo.size,
+        });
       }
-    }
 
-    const db = await getDb();
-    const now = new Date().toISOString();
-    const commentResult = await db.execute({
-      sql: `INSERT INTO pattern_comments (pattern_slug, author, message, created_at)
-            VALUES (?, ?, ?, ?)`,
-      args: [slug, author, message, now],
-    });
-    commentId = Number(commentResult.lastInsertRowid);
-
-    const storedPhotos: PatternPhoto[] = [];
-    for (const photo of preparedPhotos) {
-      const photoResult = await db.execute({
-        sql: `INSERT INTO pattern_photos (comment_id, filename, mime_type, size, created_at)
-              VALUES (?, ?, ?, ?, ?)`,
-        args: [commentId, photo.filename, photo.mimeType, photo.size, now],
-      });
-      storedPhotos.push({
-        id: Number(photoResult.lastInsertRowid),
-        url: `/api/photos/${Number(photoResult.lastInsertRowid)}`,
-        mimeType: photo.mimeType,
-        size: photo.size,
-      });
-    }
-
-    return { id: commentId, patternSlug: slug, author, message, createdAt: now, photos: storedPhotos };
-  } catch (error) {
-    if (writtenFiles.length > 0) {
-      await Promise.allSettled(
-        writtenFiles.map((filename) =>
-          fs.rm(path.join(/*turbopackIgnore: true*/ uploadDir, filename), { force: true }),
-        ),
-      );
-    }
-    if (commentId !== null) {
-      try {
-        const db = await getDb();
-        await db.execute({ sql: "DELETE FROM pattern_photos WHERE comment_id = ?", args: [commentId] });
-        await db.execute({ sql: "DELETE FROM pattern_comments WHERE id = ?", args: [commentId] });
-      } catch {
-        // Nettoyage best-effort : l'erreur d'origine reste prioritaire.
+      return { id: commentId, patternSlug: slug, author, message, createdAt: now, photos: storedPhotos };
+    } catch (error) {
+      if (writtenFiles.length > 0) {
+        await Promise.allSettled(
+          writtenFiles.map((filename) =>
+            fs.rm(path.join(/*turbopackIgnore: true*/ uploadDir, filename), { force: true }),
+          ),
+        );
       }
+      if (commentId !== null) {
+        try {
+          const db = await getDb();
+          await db.execute({ sql: "DELETE FROM pattern_photos WHERE comment_id = ?", args: [commentId] });
+          await db.execute({ sql: "DELETE FROM pattern_comments WHERE id = ?", args: [commentId] });
+        } catch {
+          // Nettoyage best-effort : l'erreur d'origine reste prioritaire.
+        }
+      }
+      throw error;
     }
-    throw error;
-  }
+  });
 }
 
 export interface StoredPhoto {

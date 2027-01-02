@@ -414,10 +414,31 @@ export function convertRgbaToCells(image: RgbaImage, options: ConvertRgbaOptions
   return { cells: result, notes };
 }
 
+/** Dimensions maximales d'un aperçu PNG (plafond mémoire/CPU). */
+export const MAX_PREVIEW_DIMENSION = 1024;
+
 /** Échelle d'aperçu raisonnable : au plus 1024 px de côté, 16 px par perle au maximum. */
-export function choosePreviewScale(width: number, height: number, maxDimension = 1024): number {
+export function choosePreviewScale(width: number, height: number, maxDimension = MAX_PREVIEW_DIMENSION): number {
   const largest = Math.max(1, width, height);
   return Math.min(16, Math.max(1, Math.floor(maxDimension / largest)));
+}
+
+/**
+ * Borne une échelle explicite pour que l'aperçu ne dépasse jamais
+ * MAX_PREVIEW_DIMENSION pixels de côté (une grille 256 × 256 à l'échelle 32
+ * allouerait sinon ~268 Mo de RGBA).
+ */
+export function clampPreviewScale(
+  width: number,
+  height: number,
+  scale: number,
+  maxDimension = MAX_PREVIEW_DIMENSION,
+): number {
+  const safeWidth = Math.max(1, width);
+  const safeHeight = Math.max(1, height);
+  const widthCap = Math.max(1, Math.floor(maxDimension / safeWidth));
+  const heightCap = Math.max(1, Math.floor(maxDimension / safeHeight));
+  return Math.min(32, Math.max(1, Math.trunc(scale)), widthCap, heightCap);
 }
 
 /**
@@ -428,7 +449,7 @@ export function renderCellsRgba(cells: Cells, scale: number, emptyHex: string = 
   const { width, height } = getGridDimensions(cells);
   const safeWidth = Math.max(1, width);
   const safeHeight = Math.max(1, height);
-  const safeScale = Math.min(32, Math.max(1, Math.trunc(scale)));
+  const safeScale = clampPreviewScale(safeWidth, safeHeight, scale);
   const outWidth = safeWidth * safeScale;
   const outHeight = safeHeight * safeScale;
   const data = new Uint8Array(outWidth * outHeight * 4);

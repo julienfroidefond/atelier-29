@@ -145,7 +145,27 @@ const ENV_VARS = [
   },
   {
     name: "MCP_AUTH_TOKEN",
-    text: "Si défini, protège /api/mcp par un en-tête Authorization: Bearer <jeton>.",
+    text: "Obligatoire en production : protège /api/mcp par Authorization: Bearer <jeton> (503 sans jeton configuré). Optionnel en développement.",
+  },
+  {
+    name: "ATELIER29_MAX_PATTERNS",
+    text: "Nombre maximal de modèles enregistrés (défaut 500). Au-delà, la création renvoie 507.",
+  },
+  {
+    name: "ATELIER29_MAX_COMMENTS",
+    text: "Nombre maximal de commentaires enregistrés (défaut 10 000).",
+  },
+  {
+    name: "ATELIER29_MAX_PHOTOS",
+    text: "Nombre maximal de photos de réalisations stockées (défaut 5 000).",
+  },
+  {
+    name: "ATELIER29_MAX_UPLOAD_BYTES",
+    text: "Taille totale maximale des photos stockées, en octets (défaut 256 Mo).",
+  },
+  {
+    name: "ATELIER29_IMAGE_CONCURRENCY",
+    text: "Conversions sharp simultanées (défaut 1). Les suivantes reçoivent une erreur 429.",
   },
 ];
 
@@ -481,8 +501,10 @@ export default function McpPage() {
           Variables d&apos;environnement
         </h2>
         <p className="mt-3 max-w-2xl text-sm leading-relaxed text-ink-soft">
-          Tout fonctionne sans configuration : la base SQLite locale est créée et pré-remplie de 33 modèles
-          au premier démarrage. Ces variables permettent de changer de base ou de protéger l&apos;endpoint MCP.
+          La base SQLite locale est créée et pré-remplie de 33 modèles au premier démarrage. En production,
+          <code className="mx-1 font-mono text-xs text-ink">MCP_AUTH_TOKEN</code> est requis pour activer
+          l&apos;endpoint MCP ; les autres variables ajustent la base et les quotas de protection de
+          l&apos;hébergement.
         </p>
         <dl className="mt-6 grid gap-3 sm:grid-cols-2">
           {ENV_VARS.map((variable) => (

@@ -1,14 +1,22 @@
-import { ImageProcessingError } from "@/lib/errors";
+import { ImageProcessingError, isAppError } from "@/lib/errors";
 import { analyzeCells, getGridDimensions } from "@/lib/grid";
+import { readFormData } from "@/lib/http";
 import type { ImageFit } from "@/lib/image-conversion";
 import {
   convertImageBuffer,
   MAX_IMAGE_BYTES,
   renderCellsPng,
 } from "@/lib/image-pipeline";
+import { enforceRateLimit, uploadRequestLimiter } from "@/lib/security";
 import { MAX_GRID_HEIGHT, MAX_GRID_WIDTH } from "@/lib/types";
 
 const MAX_MULTIPART_OVERHEAD = 1024 * 1024;
+const MAX_CONVERT_BODY_BYTES = MAX_IMAGE_BYTES + MAX_MULTIPART_OVERHEAD;
+const RATE_LIMIT = {
+  bucket: "convert-image",
+  perIp: { limit: 30, windowMs: 60_000 },
+  global: { limit: 120, windowMs: 60_000 },
+};
 const FIELD_LABELS: Record<string, string> = {
   width: "largeur",
   height: "hauteur",
@@ -81,86 +89,83 @@ function parseBooleanField(form: FormData, name: string, label: string): boolean
  * convert_image : renvoie la grille, les statistiques, les notes et un aperçu PNG.
  */
 export async function POST(request: Request): Promise<Response> {
-  const contentLength = Number(request.headers.get("content-length") ?? "");
-  if (Number.isFinite(contentLength) && contentLength > MAX_IMAGE_BYTES + MAX_MULTIPART_OVERHEAD) {
-    return jsonError(
-      413,
-      `L'image dépasse la taille maximale de ${Math.round(MAX_IMAGE_BYTES / (1024 * 1024))} Mo.`,
-    );
-  }
-
-  let form: FormData;
   try {
-    form = await request.formData();
-  } catch {
-    return jsonError(400, "Requête invalide : envoyez l'image en multipart/form-data.");
-  }
+    enforceRateLimit(request, RATE_LIMIT);
+    return await uploadRequestLimiter.run(async () => {
+      const contentLength = Number(request.headers.get("content-length") ?? "");
+      if (Number.isFinite(contentLength) && contentLength > MAX_CONVERT_BODY_BYTES) {
+        return jsonError(
+          413,
+          `L'image dépasse la taille maximale de ${Math.round(MAX_IMAGE_BYTES / (1024 * 1024))} Mo.`,
+        );
+      }
 
-  try {
-    const image = form.get("image");
-    if (!(image instanceof File)) {
-      throw new ImageProcessingError(
-        "Image manquante : joignez un fichier image dans le champ « image ».",
-      );
-    }
-    if (image.size === 0) {
-      throw new ImageProcessingError("Le fichier image est vide.");
-    }
-    if (image.size > MAX_IMAGE_BYTES) {
-      return jsonError(
-        413,
-        `L'image dépasse la taille maximale de ${Math.round(MAX_IMAGE_BYTES / (1024 * 1024))} Mo.`,
-      );
-    }
+      const form = await readFormData(request, MAX_CONVERT_BODY_BYTES);
+      const image = form.get("image");
+      if (!(image instanceof File)) {
+        throw new ImageProcessingError(
+          "Image manquante : joignez un fichier image dans le champ « image ».",
+        );
+      }
+      if (image.size === 0) {
+        throw new ImageProcessingError("Le fichier image est vide.");
+      }
+      if (image.size > MAX_IMAGE_BYTES) {
+        return jsonError(
+          413,
+          `L'image dépasse la taille maximale de ${Math.round(MAX_IMAGE_BYTES / (1024 * 1024))} Mo.`,
+        );
+      }
 
-    const width = parseNumberField(form, "width", 1, MAX_GRID_WIDTH);
-    const height = parseNumberField(form, "height", 1, MAX_GRID_HEIGHT);
-    const fit = parseFitField(form);
-    const background = parseBackgroundField(form);
-    const backgroundTolerance = parseNumberField(form, "backgroundTolerance", 0, 50, false);
-    const maxColors = parseNumberField(form, "maxColors", 1, 40);
-    const dithering = parseBooleanField(form, "dithering", "tramage");
-    const trim = parseBooleanField(form, "trim", "recadrage des marges");
+      const width = parseNumberField(form, "width", 1, MAX_GRID_WIDTH);
+      const height = parseNumberField(form, "height", 1, MAX_GRID_HEIGHT);
+      const fit = parseFitField(form);
+      const background = parseBackgroundField(form);
+      const backgroundTolerance = parseNumberField(form, "backgroundTolerance", 0, 50, false);
+      const maxColors = parseNumberField(form, "maxColors", 1, 40);
+      const dithering = parseBooleanField(form, "dithering", "tramage");
+      const trim = parseBooleanField(form, "trim", "recadrage des marges");
 
-    const buffer = Buffer.from(await image.arrayBuffer());
-    const converted = await convertImageBuffer(buffer, {
-      width,
-      height,
-      fit,
-      background,
-      backgroundTolerance,
-      maxColors,
-      dithering,
-      trim,
-    });
+      const buffer = Buffer.from(await image.arrayBuffer());
+      const converted = await convertImageBuffer(buffer, {
+        width,
+        height,
+        fit,
+        background,
+        backgroundTolerance,
+        maxColors,
+        dithering,
+        trim,
+      });
 
-    const { width: gridWidth, height: gridHeight } = getGridDimensions(converted.cells);
-    const analysis = analyzeCells(converted.cells);
-    const preview = await renderCellsPng(converted.cells);
+      const { width: gridWidth, height: gridHeight } = getGridDimensions(converted.cells);
+      const analysis = analyzeCells(converted.cells);
+      const preview = await renderCellsPng(converted.cells);
 
-    return Response.json({
-      cells: converted.cells,
-      notes: converted.notes,
-      source: {
-        width: converted.sourceWidth,
-        height: converted.sourceHeight,
-        format: converted.sourceFormat,
-      },
-      grid: { width: gridWidth, height: gridHeight, size: `${gridWidth}x${gridHeight}` },
-      beads: analysis.beads,
-      colors: analysis.colors,
-      palette: analysis.usage,
-      preview: {
-        dataUrl: `data:image/png;base64,${preview.png.toString("base64")}`,
-        width: preview.width,
-        height: preview.height,
-        scale: preview.scale,
-        mimeType: "image/png",
-      },
+      return Response.json({
+        cells: converted.cells,
+        notes: converted.notes,
+        source: {
+          width: converted.sourceWidth,
+          height: converted.sourceHeight,
+          format: converted.sourceFormat,
+        },
+        grid: { width: gridWidth, height: gridHeight, size: `${gridWidth}x${gridHeight}` },
+        beads: analysis.beads,
+        colors: analysis.colors,
+        palette: analysis.usage,
+        preview: {
+          dataUrl: `data:image/png;base64,${preview.png.toString("base64")}`,
+          width: preview.width,
+          height: preview.height,
+          scale: preview.scale,
+          mimeType: "image/png",
+        },
+      });
     });
   } catch (error) {
-    if (error instanceof ImageProcessingError) {
-      return jsonError(400, error.message);
+    if (isAppError(error)) {
+      return jsonError(error.status, error.message);
     }
     console.error("[atelier-29:convert-image]", error);
     return jsonError(

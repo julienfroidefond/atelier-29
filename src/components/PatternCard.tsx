@@ -58,7 +58,7 @@ export function PatternCard({ pattern, featured = false }: PatternCardProps) {
           </ul>
         ) : null}
 
-        <div className="mt-auto flex items-center justify-between gap-3 border-t border-line/70 pt-4 font-mono text-[0.66rem] uppercase tracking-[0.08em] text-ink-faint">
+        <div className="mt-auto flex items-center justify-between gap-3 pt-4 font-mono text-[0.66rem] uppercase tracking-[0.08em] text-ink-faint">
           <span>{pattern.beads} perles</span>
           <span>
             {pattern.colors} {pattern.colors > 1 ? "teintes" : "teinte"}

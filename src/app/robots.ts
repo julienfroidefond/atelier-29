@@ -6,8 +6,8 @@ export default function robots(): MetadataRoute.Robots {
     rules: {
       userAgent: "*",
       allow: "/",
-      // L'API et les pages d'édition n'ont pas vocation à être indexées.
-      disallow: ["/api/", "/atelier/"],
+      // L'API, l'administration et les pages d'édition n'ont pas vocation à être indexées.
+      disallow: ["/api/", "/admin", "/atelier/"],
     },
     sitemap: absoluteUrl("/sitemap.xml"),
   };

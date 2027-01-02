@@ -13,9 +13,9 @@ export const MAX_PHOTO_BYTES = 8 * 1024 * 1024;
 export const MAX_TOTAL_PHOTOS_BYTES = 32 * 1024 * 1024;
 
 /** Quotas de stockage de l'hébergement (base + volume uploads), ajustables par env. */
-const DEFAULT_MAX_COMMENTS = 10_000;
-const DEFAULT_MAX_PHOTOS = 5_000;
-const DEFAULT_MAX_UPLOAD_BYTES = 256 * 1024 * 1024;
+export const DEFAULT_MAX_COMMENTS = 10_000;
+export const DEFAULT_MAX_PHOTOS = 5_000;
+export const DEFAULT_MAX_UPLOAD_BYTES = 256 * 1024 * 1024;
 
 export interface PatternPhoto {
   id: number;

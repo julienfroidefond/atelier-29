@@ -32,6 +32,8 @@ Copier `.env.example` en `.env.local` si besoin. En production, `MCP_AUTH_TOKEN`
 | `TURSO_DATABASE_URL` | URL libSQL/Turso distante ; prioritaire sur le fichier local. |
 | `TURSO_AUTH_TOKEN` | Jeton d'authentification Turso. |
 | `MCP_AUTH_TOKEN` | Obligatoire en production : protège `POST /api/mcp` par `Authorization: Bearer <jeton>` ; sans jeton, l'endpoint répond `503` (fail-closed). En développement, l'accès reste ouvert si la variable est vide. |
+| `ATELIER29_ADMIN_PASSWORD` | Mot de passe de l'administration (`/admin`). Sans cette variable, la page reste verrouillée (fail-closed). |
+| `ATELIER29_SESSION_SECRET` | Clé de signature des sessions admin (optionnelle ; dérivée du mot de passe par défaut). La définir permet de changer le mot de passe sans invalider les sessions en cours. |
 | `ATELIER29_MAX_PATTERNS` | Nombre maximal de modèles (défaut `500`, erreur `507` au-delà). |
 | `ATELIER29_MAX_COMMENTS` | Nombre maximal de commentaires enregistrés (défaut `10000`, erreur `507`). |
 | `ATELIER29_MAX_PHOTOS` | Nombre maximal de photos stockées (défaut `5000`, erreur `507`). |
@@ -50,6 +52,8 @@ Limites de protection : corps JSON REST plafonné à 2 Mo, corps MCP à 16 Mo, f
 - **Éditeur** (`/atelier`, `/atelier/[slug]`) : crayon, gomme, pot de peinture, pipette, redimensionnement des colonnes et des lignes (avec annuler/rétablir), annuler/rétablir, palette de 40 perles, import d'une image convertie en grille (aperçu, réglages et application annulable), fiche (nom, description, tags) et publication immédiate.
 - **Page MCP** (`/mcp`) : aide et exemples de configuration prêts à copier.
 - **Conversion d'image** : l'éditeur propose « Importer une image » (envoi à `/api/convert-image`, aperçu PNG et réglages, puis chargement de la grille dans l'éditeur) ; un agent peut aussi transformer une image (URL, data URL ou base64) en grille de perles via MCP, inspecter un aperçu PNG et publier le modèle.
+- **Administration** (`/admin`, `noindex`) : protégée par mot de passe (`ATELIER29_ADMIN_PASSWORD`, session signée HMAC-SHA256 en cookie `httpOnly` de 7 jours, 10 essais par 5 minutes et par IP). Tableau de bord : pages vues et visiteurs uniques (comparaison avec la période précédente), courbe de fréquentation interactive, répartition par espace, top modèles, provenance, réalisations et modèles récents, quotas de stockage et actions rapides (périodes 7 / 30 / 90 jours).
+- **Statistiques de fréquentation** : mesure maison sans outil tiers ni cookie publicitaire. Chaque page publique envoie un événement léger à `POST /api/track` (chemin, référent réduit à son hôte, pays éventuel fourni par le proxy, identifiant visiteur aléatoire dans un cookie `httpOnly` `atelier29_vid`). Ni IP ni user-agent ne sont stockés ; robots et pages internes exclus ; événements conservés 365 jours maximum.
 - **API REST** et **serveur MCP** partageant la même base et les mêmes règles de validation.
 
 ## Palette et formats
@@ -185,7 +189,7 @@ npm test
 npm run build
 ```
 
-Les tests Vitest couvrent la grille (compilation, analyse, conversions), la validation, le dépôt, les commentaires/photos (base SQLite et dossier d'uploads temporaires), la conversion d'image (détourage, quantification, dithering, aperçu PNG, garde SSRF, pipeline `sharp`, route `/api/convert-image`), les outils MCP via un transport en mémoire et les garde-fous de sécurité (limites de corps, rate limiting, auth MCP fail-closed, quotas, plafond d'aperçu), dans `src/lib/__tests__/`.
+Les tests Vitest couvrent la grille (compilation, analyse, conversions), la validation, le dépôt, les commentaires/photos (base SQLite et dossier d'uploads temporaires), la conversion d'image (détourage, quantification, dithering, aperçu PNG, garde SSRF, pipeline `sharp`, route `/api/convert-image`), les outils MCP via un transport en mémoire, l'administration (session signée, cookies, agrégation des statistiques, collecte `/api/track`, formatage français) et les garde-fous de sécurité (limites de corps, rate limiting, auth MCP fail-closed, quotas, plafond d'aperçu), dans `src/lib/__tests__/`.
 
 ## Docker
 

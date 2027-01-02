@@ -110,10 +110,11 @@ export function McpSetup() {
             </div>
             <p className="mt-3 text-xs leading-relaxed text-ink-soft">
               Le point d&apos;accès accepte uniquement <code className="font-mono text-ink">POST</code> (JSON-RPC 2.0),
-              plus <code className="font-mono text-ink">OPTIONS</code> pour CORS. Si la variable{" "}
-              <code className="font-mono text-ink">MCP_AUTH_TOKEN</code> est définie, l&apos;en-tête{" "}
-              <code className="font-mono text-ink">Authorization: Bearer &lt;jeton&gt;</code> est obligatoire —
-              retirez la ligne <code className="font-mono text-ink">headers</code> ci-dessous si le jeton est désactivé.
+              plus <code className="font-mono text-ink">OPTIONS</code> pour CORS. En production, la variable{" "}
+              <code className="font-mono text-ink">MCP_AUTH_TOKEN</code> est obligatoire (sans elle, l&apos;endpoint
+              répond 503) et l&apos;en-tête{" "}
+              <code className="font-mono text-ink">Authorization: Bearer &lt;jeton&gt;</code> doit être envoyé.
+              En développement local, le jeton peut être omis.
             </p>
           </div>
           <CodeBlock language="claude desktop / cursor / codex — http" code={httpConfig} />

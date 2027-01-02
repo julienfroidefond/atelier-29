@@ -2,6 +2,7 @@ import type { Row } from "@libsql/client";
 import { getDb } from "./db";
 import { AppError } from "./errors";
 import { analyzeCells, createEmptyCells, getGridDimensions, normalizeCells } from "./grid";
+import { envPositiveInt, withProcessLock } from "./security";
 import { slugify } from "./slug";
 import type { Cells, Pattern, PatternSummary } from "./types";
 
@@ -118,29 +119,43 @@ export interface CreatePatternRecord {
   slug?: string;
 }
 
+/** Plafond de modèles (protège la base et le rendu des pages). */
+const DEFAULT_MAX_PATTERNS = 500;
+
 export async function createPattern(input: CreatePatternRecord): Promise<Pattern> {
-  const db = await getDb();
-  let slug: string;
-
-  if (input.slug) {
-    if (await slugExists(input.slug)) {
-      throw new AppError(`Un modèle utilise déjà l'adresse « ${input.slug} ». Choisissez un autre slug ou modifiez le modèle existant.`, 409);
+  return withProcessLock("patterns-create", async () => {
+    const db = await getDb();
+    const maxPatterns = envPositiveInt("ATELIER29_MAX_PATTERNS", DEFAULT_MAX_PATTERNS);
+    const countResult = await db.execute("SELECT COUNT(*) AS total FROM patterns");
+    if (Number(countResult.rows[0]?.total ?? 0) >= maxPatterns) {
+      throw new AppError(
+        `Le nombre maximal de modèles (${maxPatterns}) est atteint. Supprimez un modèle avant d'en créer un nouveau.`,
+        507,
+      );
     }
-    slug = input.slug;
-  } else {
-    slug = await uniqueSlug(slugify(input.name));
-  }
 
-  const now = new Date().toISOString();
-  const result = await db.execute({
-    sql: `INSERT INTO patterns (slug, name, description, tags, cells, created_at, updated_at)
-          VALUES (?, ?, ?, ?, ?, ?, ?)`,
-    args: [slug, input.name, input.description, JSON.stringify(input.tags), JSON.stringify(input.cells), now, now],
+    let slug: string;
+
+    if (input.slug) {
+      if (await slugExists(input.slug)) {
+        throw new AppError(`Un modèle utilise déjà l'adresse « ${input.slug} ». Choisissez un autre slug ou modifiez le modèle existant.`, 409);
+      }
+      slug = input.slug;
+    } else {
+      slug = await uniqueSlug(slugify(input.name));
+    }
+
+    const now = new Date().toISOString();
+    const result = await db.execute({
+      sql: `INSERT INTO patterns (slug, name, description, tags, cells, created_at, updated_at)
+            VALUES (?, ?, ?, ?, ?, ?, ?)`,
+      args: [slug, input.name, input.description, JSON.stringify(input.tags), JSON.stringify(input.cells), now, now],
+    });
+
+    const created = await getById(Number(result.lastInsertRowid));
+    if (!created) throw new AppError("Le modèle vient d'être créé mais n'a pas pu être relu.", 500);
+    return created;
   });
-
-  const created = await getById(Number(result.lastInsertRowid));
-  if (!created) throw new AppError("Le modèle vient d'être créé mais n'a pas pu être relu.", 500);
-  return created;
 }
 
 async function getById(id: number): Promise<Pattern | null> {

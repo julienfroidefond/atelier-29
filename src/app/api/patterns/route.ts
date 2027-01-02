@@ -2,6 +2,13 @@ import { connection } from "next/server";
 import { apiErrorResponse, readJsonBody } from "@/lib/http";
 import { createPatternFromPayload } from "@/lib/pattern-service";
 import { summarizePattern, listPatterns } from "@/lib/repository";
+import { enforceRateLimit, mutationRequestLimiter } from "@/lib/security";
+
+const WRITE_RATE_LIMIT = {
+  bucket: "patterns-write",
+  perIp: { limit: 60, windowMs: 60_000 },
+  global: { limit: 600, windowMs: 60_000 },
+};
 
 /**
  * GET  /api/patterns?tag=&q=   → liste des modèles (résumés)
@@ -26,9 +33,12 @@ export async function GET(request: Request): Promise<Response> {
 
 export async function POST(request: Request): Promise<Response> {
   try {
-    const payload = await readJsonBody(request);
-    const { pattern, notes } = await createPatternFromPayload(payload);
-    return Response.json({ pattern, summary: summarizePattern(pattern), notes }, { status: 201 });
+    enforceRateLimit(request, WRITE_RATE_LIMIT);
+    return await mutationRequestLimiter.run(async () => {
+      const payload = await readJsonBody(request);
+      const { pattern, notes } = await createPatternFromPayload(payload);
+      return Response.json({ pattern, summary: summarizePattern(pattern), notes }, { status: 201 });
+    });
   } catch (error) {
     return apiErrorResponse(error);
   }

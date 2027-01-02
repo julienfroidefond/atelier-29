@@ -8,11 +8,13 @@ import { ImageProcessingError } from "./errors";
 import { getGridDimensions, isEmptyCells } from "./grid";
 import {
   choosePreviewScale,
+  clampPreviewScale,
   convertRgbaToCells,
   renderCellsRgba,
   type ImageFit,
   type RgbaImage,
 } from "./image-conversion";
+import { ConcurrencyLimiter, envPositiveInt } from "./security";
 import { MAX_GRID_CELLS, MAX_GRID_HEIGHT, MAX_GRID_WIDTH, type Cells } from "./types";
 
 /** Taille maximale d'une image téléchargée ou décodée (10 Mo). */
@@ -27,6 +29,9 @@ export const MAX_INPUT_PIXELS = 40_000_000;
 export const DEFAULT_CONVERT_WIDTH = 48;
 
 const ALLOWED_FORMATS = new Set(["jpeg", "png", "gif", "webp", "avif", "heif", "tiff"]);
+
+/** Limite les décodages/rendus sharp simultanés (mémoire du conteneur : 1 Go). */
+const imageLimiter = new ConcurrencyLimiter(envPositiveInt("ATELIER29_IMAGE_CONCURRENCY", 1));
 
 const BLOCK_LIST = new net.BlockList();
 for (const [network, prefix] of [
@@ -52,10 +57,16 @@ for (const [network, prefix] of [
   ["::", 96],
   ["::1", 128],
   ["100::", 64],
+  ["2001::", 32],
+  ["2001:10::", 28],
+  ["2001:20::", 28],
   ["2001:db8::", 32],
   ["2002::", 16],
+  ["3fff::", 20],
   ["64:ff9b::", 96],
+  ["64:ff9b:1::", 48],
   ["fc00::", 7],
+  ["fec0::", 10],
   ["fe80::", 10],
   ["ff00::", 8],
 ] as const) {
@@ -177,9 +188,7 @@ function fetchOnce(url: URL): Promise<FetchResult> {
         reject(
           error instanceof ImageProcessingError
             ? error
-            : new ImageProcessingError(
-                `Téléchargement de l'image impossible : ${error instanceof Error ? error.message : String(error)}.`,
-              ),
+            : new ImageProcessingError("Téléchargement de l'image distant impossible."),
         );
       });
     };
@@ -307,14 +316,10 @@ function collectBody(
     }
     chunks.push(chunk);
   });
-  stream.on("error", (error) => {
+  stream.on("error", () => {
     if (done) return;
     done = true;
-    callback(
-      new ImageProcessingError(
-        `Lecture de l'image distante interrompue : ${error instanceof Error ? error.message : String(error)}.`,
-      ),
-    );
+    callback(new ImageProcessingError("Lecture de l'image distante interrompue."));
   });
   stream.on("end", () => {
     if (done) return;
@@ -558,14 +563,16 @@ export async function renderCellsPng(cells: Cells, scale?: number): Promise<Prev
     throw new ImageProcessingError("La grille est vide : aucun aperçu à générer.");
   }
   const chosenScale = scale ?? choosePreviewScale(width, height);
-  const safeScale = Math.min(32, Math.max(1, Math.trunc(chosenScale)));
-  const rgba = renderCellsRgba(cells, safeScale);
-  const png = await sharp(Buffer.from(rgba.data.buffer, rgba.data.byteOffset, rgba.data.byteLength), {
-    raw: { width: rgba.width, height: rgba.height, channels: 4 },
-  })
-    .png({ compressionLevel: 9 })
-    .toBuffer();
-  return { png, width: rgba.width, height: rgba.height, scale: safeScale };
+  const safeScale = clampPreviewScale(width, height, chosenScale);
+  return imageLimiter.run(async () => {
+    const rgba = renderCellsRgba(cells, safeScale);
+    const png = await sharp(Buffer.from(rgba.data.buffer, rgba.data.byteOffset, rgba.data.byteLength), {
+      raw: { width: rgba.width, height: rgba.height, channels: 4 },
+    })
+      .png({ compressionLevel: 9 })
+      .toBuffer();
+    return { png, width: rgba.width, height: rgba.height, scale: safeScale };
+  });
 }
 
 export interface ConvertImageOptions {
@@ -603,25 +610,27 @@ export async function convertImageBuffer(
   buffer: Buffer,
   input: ConvertImageOptions = {},
 ): Promise<ConvertedImage> {
-  const decoded = await decodeImageBuffer(buffer, {
-    width: input.width,
-    height: input.height,
-    fit: input.fit,
+  return imageLimiter.run(async () => {
+    const decoded = await decodeImageBuffer(buffer, {
+      width: input.width,
+      height: input.height,
+      fit: input.fit,
+    });
+    const { cells, notes } = convertRgbaToCells(decoded.image, {
+      background: input.background,
+      backgroundTolerance: input.backgroundTolerance,
+      maxColors: input.maxColors,
+      dithering: input.dithering,
+      trim: input.trim,
+    });
+    return {
+      cells,
+      notes,
+      sourceWidth: decoded.sourceWidth,
+      sourceHeight: decoded.sourceHeight,
+      sourceFormat: decoded.format,
+    };
   });
-  const { cells, notes } = convertRgbaToCells(decoded.image, {
-    background: input.background,
-    backgroundTolerance: input.backgroundTolerance,
-    maxColors: input.maxColors,
-    dithering: input.dithering,
-    trim: input.trim,
-  });
-  return {
-    cells,
-    notes,
-    sourceWidth: decoded.sourceWidth,
-    sourceHeight: decoded.sourceHeight,
-    sourceFormat: decoded.format,
-  };
 }
 
 /**
